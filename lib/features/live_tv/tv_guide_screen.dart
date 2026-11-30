@@ -549,7 +549,34 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
   DateTime? _manualScrollAt;
   double _manualDx = 0;
 
+  // Up/Down between rows must never move the timeline (the guide used to jolt
+  // left or right to the start of whichever programme it landed on). The
+  // vertical key marks the focus change that follows so the reveal skips it,
+  // and the column the remote is in is remembered (`_pinX`, from the
+  // timeline's left edge) so the next Up/Down comes back to the same time.
+  DateTime? _verticalMoveAt;
+  double? _pinX;
+
   void _revealTime(double x, double end, {bool gap = false}) {
+    final vertical = _verticalMoveAt;
+    _verticalMoveAt = null;
+    if (vertical != null &&
+        DateTime.now().difference(vertical) < const Duration(milliseconds: 400)) {
+      return;
+    }
+    _revealTimeNow(x, end, gap: gap);
+    // The column the remote is in: the now line if this programme is airing
+    // and now is in view, else where the programme's visible part starts.
+    final heading = _time.isAnimating ? _timeTarget : _time.value;
+    final nowContent =
+        DateTime.now().difference(_rangeStart).inSeconds / 60 * _pxPerMinute;
+    final nowInView = nowContent >= heading && nowContent < heading + _timelineWidth;
+    _pinX = !gap && nowInView && x <= nowContent && nowContent < end
+        ? nowContent - heading
+        : math.max(x, heading) - heading + 1;
+  }
+
+  void _revealTimeNow(double x, double end, {bool gap = false}) {
     // Putting focus back on the cell you were on (after a key that found no
     // cell to move to) must not pull the timeline back to that cell: that
     // pinned the guide in place at the end of a row.
@@ -1064,6 +1091,8 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
                   _time.value > 0.5 &&
                   (_holdingLeft || (_time.value - _homeOffset).abs() > 0.5),
               onExitLeft: _edgeLeft,
+              onVerticalMove: () => _verticalMoveAt = DateTime.now(),
+              pinX: () => _pinX,
               nowX: () =>
                   DateTime.now().difference(_rangeStart).inSeconds /
                       60 *
@@ -2517,6 +2546,27 @@ class _RowCellsState extends State<_RowCells> {
 // D-pad in the guide
 // ---------------------------------------------------------------------------
 
+/// The screen x that Up/Down aim for in the next row: the column the remote
+/// is in ([pin], from the timeline's left edge; the now line when it landed
+/// on an airing programme), else the now line while the cell you are on is
+/// airing and in view, else the visible start of the cell. It never depends
+/// on the cell the move lands on, so moving down a column of programmes of
+/// different lengths (or through a wide "No guide" cell) keeps the same time.
+@visibleForTesting
+double guideVerticalProbeX({
+  required double fromLeft,
+  required double fromRight,
+  required double timelineLeft,
+  required double timelineWidth,
+  required double now,
+  double? pin,
+}) {
+  if (pin != null && pin >= 0 && pin < timelineWidth) return timelineLeft + pin;
+  final nowVisible = now >= timelineLeft && now < timelineLeft + timelineWidth;
+  if (nowVisible && fromLeft <= now && now < fromRight) return now;
+  return math.max(fromLeft, timelineLeft) + 1;
+}
+
 /// Left/Right move along the row; with nothing further that way the
 /// timeline moves by half an hour instead (Flutter's own search would jump
 /// diagonally into another row). Left from a "No guide" cell, or at the
@@ -2531,7 +2581,15 @@ class _GridDirectionalAction extends Action<DirectionalFocusIntent> {
     required this.canScrollBack,
     required this.onExitLeft,
     required this.nowX,
+    required this.onVerticalMove,
+    required this.pinX,
   });
+
+  /// Called just before Up/Down moves focus, so the timeline stays put.
+  final VoidCallback onVerticalMove;
+
+  /// The screen column (from the timeline's left edge) Up/Down aim for.
+  final double? Function() pinX;
 
   /// Where now is, from the timeline's left edge (as scrolled).
   final double Function() nowX;
@@ -2550,10 +2608,14 @@ class _GridDirectionalAction extends Action<DirectionalFocusIntent> {
   // it landed on a programme hours ahead.
   FocusNode? _rowNeighbour(FocusNode from, {required bool down}) {
     final timelineLeft = gridNode.rect.left + _channelWidth;
-    final now = timelineLeft + nowX();
-    final x = from.rect.left <= now && now < from.rect.right
-        ? now
-        : math.max(from.rect.left, timelineLeft) + 1;
+    final x = guideVerticalProbeX(
+      fromLeft: from.rect.left,
+      fromRight: from.rect.right,
+      timelineLeft: timelineLeft,
+      timelineWidth: gridNode.rect.width - _channelWidth,
+      now: timelineLeft + nowX(),
+      pin: pinX(),
+    );
     final y = from.rect.center.dy + (down ? _rowHeight : -_rowHeight);
     FocusNode? best;
     var bestGap = double.infinity;
@@ -2615,6 +2677,7 @@ class _GridDirectionalAction extends Action<DirectionalFocusIntent> {
     if (dir == TraversalDirection.up || dir == TraversalDirection.down) {
       final next = _rowNeighbour(before, down: dir == TraversalDirection.down);
       if (next != null) {
+        onVerticalMove();
         next.requestFocus();
         final c = next.context;
         if (c != null) _centreRow(c);

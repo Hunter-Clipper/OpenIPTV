@@ -5,6 +5,12 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+**Improved**
+- **Smoother TV guide scrolling.** Scrolling up and down through channels is steadier, and you stay in the same time column as you go.
+
+**Fixed**
+- **The TV guide no longer jolts left and right when you scroll up and down.** Moving to another channel used to slide the whole timeline to the start of whichever programme you landed on, so a long show on one row and a short one on the next made the guide lurch sideways. Up and down now leave the timeline exactly where it is and keep you in the same time column (the current time to begin with, or wherever you moved to, including when looking back at the guide history). Left and right still scroll as before.
+
 **Fixed (found by anonymous crash reports)**
 - **The app closing after pulling down to refresh Live TV, then leaving the screen.** If you pulled down to refresh the channel list and went to another screen before it finished, the app could close when the refresh ended. Movies and Series were already protected; Live TV now is too.
 - **The app closing when opening Settings → Guide links and leaving quickly.** The screen kept reading its data after you had gone. Fixed, along with the same slip at the start of the pull-to-refresh helper.
