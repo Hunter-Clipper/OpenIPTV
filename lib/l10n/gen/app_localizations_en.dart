@@ -3678,4 +3678,102 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get refreshBgProblem =>
       'Some playlists couldn\'t be updated. Check them in Settings.';
+
+  @override
+  String get wizardTypePhoneTitle => 'Enter it from your phone';
+
+  @override
+  String get wizardTypePhoneDesc => 'Scan a code and type on your phone.';
+
+  @override
+  String get phoneEntryTitle => 'Enter it on your phone';
+
+  @override
+  String get phoneEntryStep1 =>
+      'Connect your phone to the same Wi-Fi as this TV.';
+
+  @override
+  String get phoneEntryStep2 => 'Scan this code with your phone\'s camera.';
+
+  @override
+  String get phoneEntryStep3 =>
+      'Fill in the page that opens and tap Send to TV.';
+
+  @override
+  String get phoneEntryPrivacy =>
+      'The page comes straight from this TV over your home network. Nothing goes through the internet. The code works once, and it switches off when you close this window or after 5 minutes.';
+
+  @override
+  String get phoneEntryExpired => 'This code has run out and is switched off.';
+
+  @override
+  String get phoneEntryTooMany =>
+      'Too many wrong tries, so the code was switched off.';
+
+  @override
+  String get phoneEntryLeft =>
+      'The code was switched off because the app left the screen.';
+
+  @override
+  String get phoneEntryNoNetwork =>
+      'This TV isn\'t on a home network (Wi-Fi or Ethernet), so a phone can\'t reach it.';
+
+  @override
+  String get phoneEntryFailed =>
+      'Couldn\'t switch the code on. Try again, or type with the remote.';
+
+  @override
+  String get phoneEntryNewCode => 'Make a new code';
+
+  @override
+  String get phonePageTitle => 'Add a playlist';
+
+  @override
+  String get phonePageIntro =>
+      'Fill this in on your phone. It goes straight to your TV over your home Wi-Fi and nowhere else.';
+
+  @override
+  String get phonePageTypeLabel => 'Playlist type';
+
+  @override
+  String get phonePageTypeXtream => 'Username and password';
+
+  @override
+  String get phonePageTypeM3u => 'Playlist link (M3U)';
+
+  @override
+  String get phonePageName => 'Name (optional)';
+
+  @override
+  String get phonePageHost => 'Server address';
+
+  @override
+  String get phonePageUsername => 'Username';
+
+  @override
+  String get phonePagePassword => 'Password';
+
+  @override
+  String get phonePageM3u => 'Playlist link';
+
+  @override
+  String get phonePageEpg => 'TV guide link (optional)';
+
+  @override
+  String get phonePageSend => 'Send to TV';
+
+  @override
+  String get phonePageDoneTitle => 'Sent';
+
+  @override
+  String get phonePageDoneBody =>
+      'Your TV is adding the playlist now. You can close this page.';
+
+  @override
+  String get phonePageProblem =>
+      'Something was missing or too long. Go back and check the fields.';
+
+  @override
+  String get phonePageHomeWifi =>
+      'Only use this on your home Wi-Fi. This page is not encrypted.';
 }

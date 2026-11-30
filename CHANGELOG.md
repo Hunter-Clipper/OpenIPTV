@@ -5,6 +5,9 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+**New**
+- **Type a playlist on your phone instead of the TV remote (TV only).** When adding a playlist on a TV there is a new card, "Enter it from your phone". It shows a QR code; scan it with your phone's camera and fill in a simple page in the same colour as your TV, and the TV starts loading the playlist at once (if it can't connect, you land back on the form with your details in place). The page comes straight from your TV over your home Wi-Fi: nothing goes through the internet, and no outside service is used. The code only works while it is on screen. It works once, stops after 5 minutes, and is switched off the moment you close the window, leave the app or send the details, so nothing is left running in the background. (The page is not encrypted, so only use it on your home Wi-Fi.)
+
 ## 0.16.3 — 2026-11-23
 
 **Fixed (found by anonymous crash reports)**

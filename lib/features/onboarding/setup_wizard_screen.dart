@@ -14,6 +14,7 @@ import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/services/tv_text_input.dart';
 import 'package:open_iptv/core/storage/local_playlists.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/features/onboarding/phone_entry_dialog.dart';
 import 'package:open_iptv/features/settings/backup_screen.dart';
 import 'package:open_iptv/shared/theme/app_theme.dart';
 import 'package:open_iptv/shared/utils/friendly_error.dart';
@@ -275,6 +276,27 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen>
             friendlySourceErrorMessage(e, AppLocalizations.of(context));
       });
     }
+  }
+
+  /// TV only: the playlist is typed on a phone. The QR code and the server
+  /// behind it live only while the dialog is open. What arrives fills the
+  /// same fields and loading starts at once, exactly as if Continue had been
+  /// pressed; a failure lands back on the form with the details in place.
+  Future<void> _enterFromPhone() async {
+    final sent = await showPhoneEntryDialog(context, accent: _accentColor);
+    if (sent == null || !mounted) return;
+    setState(() {
+      _playlistType = sent.isXtream ? SourceType.xtream : SourceType.m3u;
+      _fromFile = false;
+      _errorMessage = null;
+      _nicknameCtrl.text = sent.nickname;
+      _xtreamHostCtrl.text = sent.host;
+      _xtreamUserCtrl.text = sent.username;
+      _xtreamPassCtrl.text = sent.password;
+      _m3uUrlCtrl.text = sent.m3uUrl;
+      _epgUrlCtrl.text = sent.epgUrl;
+    });
+    unawaited(_submitSource());
   }
 
   Future<void> _submitSource() async {
@@ -546,6 +568,8 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen>
               });
               _goToPage(4);
             },
+            onPhoneSelected:
+                PlatformHelper.isTV(context) ? _enterFromPhone : null,
             onFileSelected: () {
               setState(() {
                 _playlistType = SourceType.m3u;
@@ -1129,12 +1153,16 @@ class _PlaylistTypePage extends StatelessWidget {
     required this.step,
     required this.totalSteps,
     required this.onFileSelected,
+    this.onPhoneSelected,
     this.addingPlaylist = false,
     this.onBack,
   });
   final Color accentColor;
   final ValueChanged<SourceType> onSelected;
   final VoidCallback onFileSelected;
+
+  /// TV only (null elsewhere): type the playlist on a phone via a QR code.
+  final VoidCallback? onPhoneSelected;
   final FocusNode firstCardFocusNode;
   final int step;
   final int totalSteps;
@@ -1179,6 +1207,16 @@ class _PlaylistTypePage extends StatelessWidget {
             accentColor: accentColor,
             onTap: onFileSelected,
           ),
+          if (onPhoneSelected != null) ...[
+            SizedBox(height: gap),
+            _PlaylistTypeCard(
+              icon: Icons.qr_code_2_rounded,
+              title: l10n.wizardTypePhoneTitle,
+              description: l10n.wizardTypePhoneDesc,
+              accentColor: accentColor,
+              onTap: onPhoneSelected!,
+            ),
+          ],
         ],
       ),
     );

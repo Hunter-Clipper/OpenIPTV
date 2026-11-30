@@ -4851,9 +4851,131 @@
     "description": "Name of the black look with amber monitor-style text"
   },
   "refreshBgStarted": "Updating your playlists in the background. The app may be slow for a minute or two.",
-  "@refreshBgStarted": {"description": "Toast when the background playlist refresh starts."},
+  "@refreshBgStarted": {
+    "description": "Toast when the background playlist refresh starts."
+  },
   "refreshBgDone": "Playlists updated.",
-  "@refreshBgDone": {"description": "Toast when the background refresh finishes."},
+  "@refreshBgDone": {
+    "description": "Toast when the background refresh finishes."
+  },
   "refreshBgProblem": "Some playlists couldn't be updated. Check them in Settings.",
-  "@refreshBgProblem": {"description": "Toast when the background refresh had failures."}
+  "@refreshBgProblem": {
+    "description": "Toast when the background refresh had failures."
+  },
+  "wizardTypePhoneTitle": "Enter it from your phone",
+  "@wizardTypePhoneTitle": {
+    "description": "Playlist type card on the TV: type the playlist on a phone instead of the remote"
+  },
+  "wizardTypePhoneDesc": "Scan a code and type on your phone.",
+  "@wizardTypePhoneDesc": {
+    "description": "Subtitle of the phone-entry playlist card"
+  },
+  "phoneEntryTitle": "Enter it on your phone",
+  "@phoneEntryTitle": {
+    "description": "Title of the window showing the QR code"
+  },
+  "phoneEntryStep1": "Connect your phone to the same Wi-Fi as this TV.",
+  "@phoneEntryStep1": {
+    "description": "Step 1 beside the QR code"
+  },
+  "phoneEntryStep2": "Scan this code with your phone's camera.",
+  "@phoneEntryStep2": {
+    "description": "Step 2 beside the QR code"
+  },
+  "phoneEntryStep3": "Fill in the page that opens and tap Send to TV.",
+  "@phoneEntryStep3": {
+    "description": "Step 3 beside the QR code"
+  },
+  "phoneEntryPrivacy": "The page comes straight from this TV over your home network. Nothing goes through the internet. The code works once, and it switches off when you close this window or after 5 minutes.",
+  "@phoneEntryPrivacy": {
+    "description": "Reassurance under the QR code"
+  },
+  "phoneEntryExpired": "This code has run out and is switched off.",
+  "@phoneEntryExpired": {
+    "description": "Shown when the code timed out"
+  },
+  "phoneEntryTooMany": "Too many wrong tries, so the code was switched off.",
+  "@phoneEntryTooMany": {
+    "description": "Shown when the code was shut after bad requests"
+  },
+  "phoneEntryLeft": "The code was switched off because the app left the screen.",
+  "@phoneEntryLeft": {
+    "description": "Shown when the app went to the background while the code was up"
+  },
+  "phoneEntryNoNetwork": "This TV isn't on a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
+  "@phoneEntryNoNetwork": {
+    "description": "Shown when there is no local network address"
+  },
+  "phoneEntryFailed": "Couldn't switch the code on. Try again, or type with the remote.",
+  "@phoneEntryFailed": {
+    "description": "Shown if the local server could not start"
+  },
+  "phoneEntryNewCode": "Make a new code",
+  "@phoneEntryNewCode": {
+    "description": "Button that starts a fresh QR code"
+  },
+  "phonePageTitle": "Add a playlist",
+  "@phonePageTitle": {
+    "description": "Title on the web page the phone opens"
+  },
+  "phonePageIntro": "Fill this in on your phone. It goes straight to your TV over your home Wi-Fi and nowhere else.",
+  "@phonePageIntro": {
+    "description": "Intro on the phone web page"
+  },
+  "phonePageTypeLabel": "Playlist type",
+  "@phonePageTypeLabel": {
+    "description": "Phone page field label"
+  },
+  "phonePageTypeXtream": "Username and password",
+  "@phonePageTypeXtream": {
+    "description": "Phone page option"
+  },
+  "phonePageTypeM3u": "Playlist link (M3U)",
+  "@phonePageTypeM3u": {
+    "description": "Phone page option"
+  },
+  "phonePageName": "Name (optional)",
+  "@phonePageName": {
+    "description": "Phone page field label"
+  },
+  "phonePageHost": "Server address",
+  "@phonePageHost": {
+    "description": "Phone page field label"
+  },
+  "phonePageUsername": "Username",
+  "@phonePageUsername": {
+    "description": "Phone page field label"
+  },
+  "phonePagePassword": "Password",
+  "@phonePagePassword": {
+    "description": "Phone page field label"
+  },
+  "phonePageM3u": "Playlist link",
+  "@phonePageM3u": {
+    "description": "Phone page field label"
+  },
+  "phonePageEpg": "TV guide link (optional)",
+  "@phonePageEpg": {
+    "description": "Phone page field label"
+  },
+  "phonePageSend": "Send to TV",
+  "@phonePageSend": {
+    "description": "Phone page button"
+  },
+  "phonePageDoneTitle": "Sent",
+  "@phonePageDoneTitle": {
+    "description": "Phone page title after sending"
+  },
+  "phonePageDoneBody": "Your TV is adding the playlist now. You can close this page.",
+  "@phonePageDoneBody": {
+    "description": "Phone page text after sending"
+  },
+  "phonePageProblem": "Something was missing or too long. Go back and check the fields.",
+  "@phonePageProblem": {
+    "description": "Phone page error"
+  },
+  "phonePageHomeWifi": "Only use this on your home Wi-Fi. This page is not encrypted.",
+  "@phonePageHomeWifi": {
+    "description": "Phone page warning"
+  }
 }

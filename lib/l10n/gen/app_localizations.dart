@@ -6279,6 +6279,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Some playlists couldn\'t be updated. Check them in Settings.'**
   String get refreshBgProblem;
+
+  /// Playlist type card on the TV: type the playlist on a phone instead of the remote
+  ///
+  /// In en, this message translates to:
+  /// **'Enter it from your phone'**
+  String get wizardTypePhoneTitle;
+
+  /// Subtitle of the phone-entry playlist card
+  ///
+  /// In en, this message translates to:
+  /// **'Scan a code and type on your phone.'**
+  String get wizardTypePhoneDesc;
+
+  /// Title of the window showing the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Enter it on your phone'**
+  String get phoneEntryTitle;
+
+  /// Step 1 beside the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Connect your phone to the same Wi-Fi as this TV.'**
+  String get phoneEntryStep1;
+
+  /// Step 2 beside the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this code with your phone\'s camera.'**
+  String get phoneEntryStep2;
+
+  /// Step 3 beside the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Fill in the page that opens and tap Send to TV.'**
+  String get phoneEntryStep3;
+
+  /// Reassurance under the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'The page comes straight from this TV over your home network. Nothing goes through the internet. The code works once, and it switches off when you close this window or after 5 minutes.'**
+  String get phoneEntryPrivacy;
+
+  /// Shown when the code timed out
+  ///
+  /// In en, this message translates to:
+  /// **'This code has run out and is switched off.'**
+  String get phoneEntryExpired;
+
+  /// Shown when the code was shut after bad requests
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong tries, so the code was switched off.'**
+  String get phoneEntryTooMany;
+
+  /// Shown when the app went to the background while the code was up
+  ///
+  /// In en, this message translates to:
+  /// **'The code was switched off because the app left the screen.'**
+  String get phoneEntryLeft;
+
+  /// Shown when there is no local network address
+  ///
+  /// In en, this message translates to:
+  /// **'This TV isn\'t on a home network (Wi-Fi or Ethernet), so a phone can\'t reach it.'**
+  String get phoneEntryNoNetwork;
+
+  /// Shown if the local server could not start
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t switch the code on. Try again, or type with the remote.'**
+  String get phoneEntryFailed;
+
+  /// Button that starts a fresh QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Make a new code'**
+  String get phoneEntryNewCode;
+
+  /// Title on the web page the phone opens
+  ///
+  /// In en, this message translates to:
+  /// **'Add a playlist'**
+  String get phonePageTitle;
+
+  /// Intro on the phone web page
+  ///
+  /// In en, this message translates to:
+  /// **'Fill this in on your phone. It goes straight to your TV over your home Wi-Fi and nowhere else.'**
+  String get phonePageIntro;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist type'**
+  String get phonePageTypeLabel;
+
+  /// Phone page option
+  ///
+  /// In en, this message translates to:
+  /// **'Username and password'**
+  String get phonePageTypeXtream;
+
+  /// Phone page option
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist link (M3U)'**
+  String get phonePageTypeM3u;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Name (optional)'**
+  String get phonePageName;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Server address'**
+  String get phonePageHost;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Username'**
+  String get phonePageUsername;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get phonePagePassword;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist link'**
+  String get phonePageM3u;
+
+  /// Phone page field label
+  ///
+  /// In en, this message translates to:
+  /// **'TV guide link (optional)'**
+  String get phonePageEpg;
+
+  /// Phone page button
+  ///
+  /// In en, this message translates to:
+  /// **'Send to TV'**
+  String get phonePageSend;
+
+  /// Phone page title after sending
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get phonePageDoneTitle;
+
+  /// Phone page text after sending
+  ///
+  /// In en, this message translates to:
+  /// **'Your TV is adding the playlist now. You can close this page.'**
+  String get phonePageDoneBody;
+
+  /// Phone page error
+  ///
+  /// In en, this message translates to:
+  /// **'Something was missing or too long. Go back and check the fields.'**
+  String get phonePageProblem;
+
+  /// Phone page warning
+  ///
+  /// In en, this message translates to:
+  /// **'Only use this on your home Wi-Fi. This page is not encrypted.'**
+  String get phonePageHomeWifi;
 }
 
 class _AppLocalizationsDelegate

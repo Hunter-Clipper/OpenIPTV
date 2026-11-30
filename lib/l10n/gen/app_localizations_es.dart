@@ -3718,4 +3718,104 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get refreshBgProblem =>
       'No se pudieron actualizar algunas listas. Revísalas en Ajustes.';
+
+  @override
+  String get wizardTypePhoneTitle => 'Introdúcela desde tu teléfono';
+
+  @override
+  String get wizardTypePhoneDesc =>
+      'Escanea un código y escribe en tu teléfono.';
+
+  @override
+  String get phoneEntryTitle => 'Introdúcela en tu teléfono';
+
+  @override
+  String get phoneEntryStep1 =>
+      'Conecta tu teléfono a la misma red Wi-Fi que este televisor.';
+
+  @override
+  String get phoneEntryStep2 =>
+      'Escanea este código con la cámara de tu teléfono.';
+
+  @override
+  String get phoneEntryStep3 =>
+      'Rellena la página que se abre y pulsa Enviar al televisor.';
+
+  @override
+  String get phoneEntryPrivacy =>
+      'La página llega directamente desde este televisor por tu red doméstica. Nada pasa por internet. El código funciona una sola vez y se desactiva al cerrar esta ventana o a los 5 minutos.';
+
+  @override
+  String get phoneEntryExpired => 'Este código ha caducado y está desactivado.';
+
+  @override
+  String get phoneEntryTooMany =>
+      'Demasiados intentos incorrectos, así que el código se ha desactivado.';
+
+  @override
+  String get phoneEntryLeft =>
+      'El código se ha desactivado porque la aplicación salió de la pantalla.';
+
+  @override
+  String get phoneEntryNoNetwork =>
+      'Este televisor no está en una red doméstica (Wi-Fi o Ethernet), así que un teléfono no puede conectarse.';
+
+  @override
+  String get phoneEntryFailed =>
+      'No se pudo activar el código. Inténtalo de nuevo o escribe con el mando.';
+
+  @override
+  String get phoneEntryNewCode => 'Crear un código nuevo';
+
+  @override
+  String get phonePageTitle => 'Añadir una lista';
+
+  @override
+  String get phonePageIntro =>
+      'Rellena esto en tu teléfono. Va directamente a tu televisor por tu Wi-Fi doméstico y a ningún otro sitio.';
+
+  @override
+  String get phonePageTypeLabel => 'Tipo de lista';
+
+  @override
+  String get phonePageTypeXtream => 'Usuario y contraseña';
+
+  @override
+  String get phonePageTypeM3u => 'Enlace de lista (M3U)';
+
+  @override
+  String get phonePageName => 'Nombre (opcional)';
+
+  @override
+  String get phonePageHost => 'Dirección del servidor';
+
+  @override
+  String get phonePageUsername => 'Usuario';
+
+  @override
+  String get phonePagePassword => 'Contraseña';
+
+  @override
+  String get phonePageM3u => 'Enlace de la lista';
+
+  @override
+  String get phonePageEpg => 'Enlace de la guía de TV (opcional)';
+
+  @override
+  String get phonePageSend => 'Enviar al televisor';
+
+  @override
+  String get phonePageDoneTitle => 'Enviado';
+
+  @override
+  String get phonePageDoneBody =>
+      'Tu televisor está añadiendo la lista ahora. Puedes cerrar esta página.';
+
+  @override
+  String get phonePageProblem =>
+      'Faltaba algo o era demasiado largo. Vuelve atrás y revisa los campos.';
+
+  @override
+  String get phonePageHomeWifi =>
+      'Úsalo solo en tu Wi-Fi doméstico. Esta página no está cifrada.';
 }

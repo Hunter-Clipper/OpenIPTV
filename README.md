@@ -165,6 +165,7 @@ The versions below are what `pubspec.yaml` and `pubspec.lock` pin; keep this tab
 | Secure storage (database key) | `flutter_secure_storage` | 11.2 |
 | Images | `cached_network_image` | 4.0 |
 | Files and sharing | `file_picker`, `share_plus`, `archive` | 13.4, 13.3, 4.7 |
+| QR codes | `qr` | 4.0 |
 | Background work, notifications, permissions | `workmanager`, `flutter_local_notifications`, `permission_handler` | 0.10, 23.0, 13.0 |
 | Guide parsing | `xml` | 7.0 |
 | App info | `package_info_plus` | 10.2 |
