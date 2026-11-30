@@ -81,12 +81,16 @@ final _nowNextProvider = FutureProvider.autoDispose
 /// [allChannelsProvider].
 /// Shared pull-to-refresh handler for the category list and category screens.
 Future<void> _refreshAllChannels(BuildContext context, WidgetRef ref) async {
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await refreshBrowsedPlaylists(
         context, ref, (manager, s) => manager.refreshChannels(s));
   } finally {
-    ref.invalidate(allChannelsProvider);
-    await ref.read(allChannelsProvider.future);
+    // The screen may have been left during a long refresh; using its ref
+    // then throws (found by anonymous reports), so go through the app's
+    // container instead, as Movies and Series do.
+    container.invalidate(allChannelsProvider);
+    await container.read(allChannelsProvider.future);
   }
 }
 

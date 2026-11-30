@@ -18,9 +18,11 @@ Future<void> refreshBrowsedPlaylists(
 ) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final l10n = AppLocalizations.of(context);
-  final sources = await ref.read(allSourcesProvider.future);
+  // Read before the first await: `ref` throws once the screen is gone.
   final activeId = ref.read(activeSourceIdProvider);
   final manager = ref.read(sourceManagerProvider);
+  final sourcesFuture = ref.read(allSourcesProvider.future);
+  final sources = await sourcesFuture;
   final failed = <(Source, Object)>[];
   for (final s in sources) {
     if (activeId != null && s.id != activeId) continue;

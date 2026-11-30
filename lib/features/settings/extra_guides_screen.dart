@@ -703,11 +703,13 @@ class _GuideLinksScreenState extends ConsumerState<_GuideLinksScreen> {
   }
 
   Future<void> _load() async {
+    // Everything that needs `ref` is read before the first await: the screen
+    // can be left while this loads, and `ref` throws once it is gone.
     final db = ref.read(appDatabaseProvider);
+    final assignment = ref.read(guideAssignmentProvider);
     final links = await db.getGuideLinks();
     final names = {for (final c in await db.channelBriefs()) c.id: c.name};
-    final picker =
-        await ref.read(guideAssignmentProvider).loadPicker(withMatcher: false);
+    final picker = await assignment.loadPicker(withMatcher: false);
     links.sort((a, b) => (names[a.channelId] ?? '')
         .toLowerCase()
         .compareTo((names[b.channelId] ?? '').toLowerCase()));
