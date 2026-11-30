@@ -5,22 +5,24 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
-**Improved**
-- **Smoother TV guide scrolling.** Scrolling up and down through channels is steadier, and you stay in the same time column as you go.
+## 0.17.0 — 2026-11-30
 
-**Fixed**
-- **The TV guide no longer jolts left and right when you scroll up and down.** Moving to another channel used to slide the whole timeline to the start of whichever programme you landed on, so a long show on one row and a short one on the next made the guide lurch sideways. Up and down now leave the timeline exactly where it is and keep you in the same time column (the current time to begin with, or wherever you moved to, including when looking back at the guide history). Left and right still scroll as before.
+**New**
+- **Type a playlist on your phone instead of the TV remote (TV only).** When adding a playlist on a TV there is a new card, "Enter it from your phone". It shows a QR code; scan it with your phone's camera and fill in a simple page in the same colour as your TV, and the TV starts loading the playlist at once (if it can't connect, you land back on the form with your details in place). The page comes straight from your TV over your home Wi-Fi: nothing goes through the internet, and no outside service is used. The code only works while it is on screen. It works once, stops after 5 minutes, and is switched off the moment you close the window, leave the app or send the details, so nothing is left running in the background. (The page is not encrypted, so only use it on your home Wi-Fi.)
+
+**Improved**
+- **Smoother TV guide scrolling.** The guide no longer jolts left and right when you scroll up and down. Moving to another channel used to slide the whole timeline to the start of whichever programme you landed on. Up and down now leave the timeline where it is and keep you in the same time column (the current time to begin with, or wherever you moved to, including when looking back at the guide history). Left and right scroll as before.
 
 **Fixed (found by anonymous crash reports)**
-- **The app closing after pulling down to refresh Live TV, then leaving the screen.** If you pulled down to refresh the channel list and went to another screen before it finished, the app could close when the refresh ended. Movies and Series were already protected; Live TV now is too.
-- **The app closing when opening Settings → Guide links and leaving quickly.** The screen kept reading its data after you had gone. Fixed, along with the same slip at the start of the pull-to-refresh helper.
+- **The app closing after pulling down to refresh Live TV, then leaving the screen.** Movies and Series were already protected; Live TV now is too.
+- **The app closing when opening Settings → Extra Guides → Review Guide Matches and leaving quickly.**
 - **Still happening on older versions:** most reports since the last release come from people still on 0.15.1 or 0.16.0, where the bottom-bar fix (0.16.3) is missing. On those versions, in a language other than English, opening a menu or the update dialog closes the app, so tapping "Update" can crash. If that is you: set the language to English, update, then switch back. Nothing from 0.16.3 has shown that crash.
 - Looked at but nothing to fix: one "not responding" report from 0.16.3 has no usable trace.
 
 **Thank you.** These fixes exist only because people turned on Settings → Advanced → Anonymous Reports. It makes the app better for everyone.
 
-**New**
-- **Type a playlist on your phone instead of the TV remote (TV only).** When adding a playlist on a TV there is a new card, "Enter it from your phone". It shows a QR code; scan it with your phone's camera and fill in a simple page in the same colour as your TV, and the TV starts loading the playlist at once (if it can't connect, you land back on the form with your details in place). The page comes straight from your TV over your home Wi-Fi: nothing goes through the internet, and no outside service is used. The code only works while it is on screen. It works once, stops after 5 minutes, and is switched off the moment you close the window, leave the app or send the details, so nothing is left running in the background. (The page is not encrypted, so only use it on your home Wi-Fi.)
+**Under the hood**
+- Added the `qr` library (4.0.1, BSD-3) to draw the QR code. Spanish translations included for the new screens.
 
 ## 0.16.3 — 2026-11-23
 
