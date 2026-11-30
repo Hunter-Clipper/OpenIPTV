@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:open_iptv/shared/widgets/friendly_error_widget.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,8 @@ import 'package:open_iptv/ui/platform_helper.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A calm placeholder instead of the grey box when a widget fails to build.
+  installFriendlyErrorWidget();
   // Optional anonymous crash reports (#150); records nothing unless the user
   // turned them on.
   Telemetry.install();

@@ -1,8 +1,17 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show
+        CupertinoLocalizations,
+        DefaultCupertinoLocalizations,
+        GlobalCupertinoLocalizations;
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
-import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
+import 'package:material_ui/material_ui.dart'
+    show
+        DefaultMaterialLocalizations,
+        GlobalMaterialLocalizations,
+        MaterialLocalizations;
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 
 /// Localization delegates for every MaterialApp.
@@ -12,12 +21,40 @@ import 'package:open_iptv/l10n/gen/app_localizations.dart';
 /// `MaterialLocalizations` type than the one `material_ui` widgets read. With
 /// a non-English language the widgets found nothing, and the bottom navigation
 /// bar crashed (the top crash in the anonymous reports, 0.15.1 onward).
+///
+/// The three fallbacks at the end are a safety net: Flutter asks the delegates
+/// in order and uses the first that supports the language, so they only act
+/// when the real ones have nothing for it. Then the framework's own labels
+/// (tab semantics, dialog buttons, date and time formats) show in English
+/// instead of a missing lookup crashing a screen or leaving a grey box where
+/// the bottom bar should be.
 const appLocalizationsDelegates = <LocalizationsDelegate<dynamic>>[
   AppLocalizations.delegate,
   GlobalMaterialLocalizations.delegate,
   GlobalCupertinoLocalizations.delegate,
   GlobalWidgetsLocalizations.delegate,
+  _FallbackDelegate<MaterialLocalizations>(DefaultMaterialLocalizations()),
+  _FallbackDelegate<CupertinoLocalizations>(DefaultCupertinoLocalizations()),
+  _FallbackDelegate<WidgetsLocalizations>(DefaultWidgetsLocalizations()),
 ];
+
+/// Supplies [_value] for any language, so a lookup of type [T] never comes
+/// back empty. Listed after the real delegates, which win for every language
+/// they support.
+class _FallbackDelegate<T> extends LocalizationsDelegate<T> {
+  const _FallbackDelegate(this._value);
+
+  final T _value;
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<T> load(Locale locale) => SynchronousFuture<T>(_value);
+
+  @override
+  bool shouldReload(covariant LocalizationsDelegate<T> old) => false;
+}
 
 /// Pref value meaning "follow the system language".
 const kLanguageAuto = 'auto';
