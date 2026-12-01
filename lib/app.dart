@@ -1,3 +1,5 @@
+import 'features/reminders/reminders_providers.dart';
+import 'features/reminders/reminders_screen.dart';
 import 'features/sports/sports_providers.dart';
 import 'features/sports/sports_reminders.dart';
 import 'features/sports/sports_screen.dart';
@@ -121,6 +123,8 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
     // not just when the user changes the setting.
     unawaited(syncAutoRefreshRegistration(prefs));
     unawaited(syncSportsReminderRegistration(prefs));
+    // Loading the programme reminders also re-registers their check.
+    ref.read(programmeRemindersProvider);
 
     // Power User Tools: bring the built-in VPN up if asked to. Never
     // prompts and never blocks start-up.
@@ -346,6 +350,10 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
                 GoRoute(
                   path: 'power-tools',
                   builder: (_, __) => const PowerUserScreen(),
+                ),
+                GoRoute(
+                  path: 'reminders',
+                  builder: (_, __) => const RemindersScreen(),
                 ),
                 GoRoute(
                   path: 'sports',

@@ -30,6 +30,8 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/live_tv/catchup_launcher.dart';
 import 'package:open_iptv/features/live_tv/category_tools.dart';
 import 'package:open_iptv/features/live_tv/channel_list_screen.dart';
+import 'package:open_iptv/features/reminders/programme_reminders.dart';
+import 'package:open_iptv/features/reminders/reminders_providers.dart';
 import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/features/player/stream_watchdog.dart';
 import 'package:open_iptv/shared/utils/genre_icons.dart';
@@ -1130,9 +1132,11 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
                         _focusedChannelId == channel.id ? _focusedStart : null,
                     onLongPress: profileId == null
                         ? null
-                        : () => showChannelOptions(context, ref, channel,
-                            profileId, favIds.contains(channel.id),
-                            recent: _shownCategory == _recent),
+                        : (programme) => showChannelOptions(
+                            context, ref, channel, profileId,
+                            favIds.contains(channel.id),
+                            recent: _shownCategory == _recent,
+                            programme: programme),
                   ),
                   );
                 },
@@ -2013,7 +2017,9 @@ class _GuideRow extends ConsumerWidget {
       onCellFocused;
   final void Function(double x, double end, {bool gap}) onRevealTime;
   final void Function(Channel, Programme?) onActivate;
-  final VoidCallback? onLongPress;
+  // Hold OK on a cell: the channel's options, with the programme under
+  // the cursor (null on a "No guide" gap).
+  final void Function(Programme? programme)? onLongPress;
   // The cell Right from the categories lands on in this row.
   final FocusNode? entryNode;
   final bool autofocus;
@@ -2260,7 +2266,12 @@ class _GuideRow extends ConsumerWidget {
           onRevealTime(start, end, gap: gap);
         },
         onTap: () => onActivate(channel, gap ? null : p),
-        onLongPress: onLongPress,
+        onLongPress: onLongPress == null
+            ? null
+            : () => onLongPress!(gap ? null : p),
+        reminderId: gap || !p.start.isAfter(now)
+            ? null
+            : reminderId(channel.id, p.start),
       ),
     ));
   }
@@ -2306,9 +2317,13 @@ class _ProgrammeCell extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.onLongPress,
+    this.reminderId,
   });
 
   final String title;
+  // Set for a programme that has not started: shows a bell when a reminder
+  // is set for it.
+  final String? reminderId;
   final bool live;
   final bool muted;
   final bool catchup;
@@ -2408,6 +2423,21 @@ class _ProgrammeCellState extends State<_ProgrammeCell> {
                   ),
                 ),
               ),
+              if (widget.reminderId != null)
+                Consumer(builder: (context, ref, _) {
+                  final set = ref.watch(reminderIdsProvider
+                      .select((ids) => ids.contains(widget.reminderId)));
+                  return set
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Icon(Icons.notifications_active_rounded,
+                              size: 14,
+                              color: gs == null
+                                  ? theme.colorScheme.primary
+                                  : textColor),
+                        )
+                      : const SizedBox.shrink();
+                }),
               if (catchup)
                 Icon(Icons.replay_rounded,
                     size: 14,

@@ -24,6 +24,9 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/live_tv/category_tools.dart';
 import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/features/live_tv/tv_guide_screen.dart';
+import 'package:open_iptv/core/services/auto_refresh_service.dart';
+import 'package:open_iptv/features/reminders/programme_reminders.dart';
+import 'package:open_iptv/features/reminders/reminders_providers.dart';
 import 'package:open_iptv/shared/utils/genre_icons.dart';
 import 'package:open_iptv/shared/widgets/app_logo.dart';
 import 'package:open_iptv/shared/widgets/browse_app_bar_actions.dart';
@@ -432,14 +435,38 @@ void playLiveChannel(BuildContext context, WidgetRef ref, Channel channel) {
 }
 
 /// Hold OK / long-press on a channel: favourite, and with [recent] also
-/// "Remove from Recently Watched".
+/// "Remove from Recently Watched". With a [programme] that has not started
+/// yet (from a guide cell), also "Remind me" / "Remove reminder".
 void showChannelOptions(BuildContext context, WidgetRef ref, Channel channel,
     String profileId, bool isFavorite,
-    {bool recent = false}) {
+    {bool recent = false, Programme? programme}) {
+  final reminders = ref.read(programmeRemindersProvider.notifier);
+  final canRemind = programme != null && programme.start.isAfter(DateTime.now());
   showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
     builder: (sheetContext) => _ChannelOptionsSheet(
+      reminderTitle: canRemind ? programme.title : null,
+      hasReminder: canRemind && reminders.isSet(channel.id, programme.start),
+      onToggleReminder: !canRemind
+          ? null
+          : () async {
+              final adding = !reminders.isSet(channel.id, programme.start);
+              await reminders.toggle(ProgrammeReminder(
+                channelId: channel.id,
+                channelName: context.channelName(channel),
+                title: programme.title,
+                start: programme.start,
+                end: programme.end,
+              ));
+              if (adding) await requestNotificationPermission();
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+                    content: Text(adding
+                        ? "We'll remind you before ${programme.title} starts"
+                        : 'Reminder removed')));
+              }
+            },
       isFavorite: isFavorite,
       onToggle: () async {
         await ref
@@ -728,8 +755,16 @@ class _ChannelOptionsSheet extends StatelessWidget {
     required this.onChangeGuide,
     required this.isRenamed,
     this.onRemoveRecent,
+    this.reminderTitle,
+    this.hasReminder = false,
+    this.onToggleReminder,
   });
 
+  // Set for a programme that has not started: its title, whether a
+  // reminder exists, and the toggle.
+  final String? reminderTitle;
+  final bool hasReminder;
+  final Future<void> Function()? onToggleReminder;
   final bool isFavorite;
   final Future<void> Function() onToggle;
   final Future<void> Function()? onRemoveRecent;
@@ -746,9 +781,26 @@ class _ChannelOptionsSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (onToggleReminder != null)
+            ListTile(
+              // TV: the remote's OK acts on it straight away.
+              autofocus: true,
+              leading: Icon(hasReminder
+                  ? Icons.notifications_off_outlined
+                  : Icons.notifications_active_outlined),
+              title: Text(hasReminder ? 'Remove reminder' : 'Remind me'),
+              subtitle: reminderTitle == null
+                  ? null
+                  : Text(reminderTitle!,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                Navigator.of(context).pop();
+                onToggleReminder!();
+              },
+            ),
           ListTile(
             // TV: the remote's OK acts on it straight away.
-            autofocus: true,
+            autofocus: onToggleReminder == null,
             leading: Icon(isFavorite ? Icons.star_border : Icons.star),
             title: Text(isFavorite
                 ? l10n.liveTvRemoveFromFavorites

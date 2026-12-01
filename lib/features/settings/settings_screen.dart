@@ -113,6 +113,15 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: context.l10n.settingsStartupSubtitle,
                   groups: [(null, _startupTiles(context, theme, isAdmin))],
                 ),
+              _NavTile(
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: 'Reminders',
+                subtitle: Text(
+                  'Programmes you asked to be told about',
+                  style: theme.textTheme.bodySmall,
+                ),
+                onTap: () => context.push('/settings/reminders'),
+              ),
               if (profile?.isKidsProfile != true)
                 _NavTile(
                   leading: const Icon(Icons.sports_soccer_outlined),
