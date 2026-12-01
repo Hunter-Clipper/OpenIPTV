@@ -87,6 +87,13 @@ class SettingsScreen extends ConsumerWidget {
                 ..._autoRefreshTiles(context, theme, isAdmin),
                 ..._extraGuideTiles(context, theme, isAdmin),
                 ..._guideDataTiles(context, theme, isAdmin),
+                _NavTile(
+                  leading: const Icon(Icons.storage_outlined),
+                  title: 'Storage',
+                  subtitle: Text('See what the app uses and clear pictures',
+                      style: theme.textTheme.bodySmall),
+                  onTap: () => context.push('/settings/storage'),
+                ),
                 ..._backupTiles(context, theme, isAdmin),
               ]),
             SettingsGroup(title: context.l10n.settingsGroupWatching, children: [
