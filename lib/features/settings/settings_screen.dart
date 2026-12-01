@@ -15,6 +15,7 @@ import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:open_iptv/core/services/device_info_channel.dart';
 import 'package:open_iptv/core/services/auto_refresh_service.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
+import 'package:open_iptv/core/services/playlist_order.dart';
 import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/storage/local_playlists.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
@@ -1418,6 +1419,18 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
   final _refreshingPlaylist = <String>{};
   final _refreshingEpg = <String>{};
 
+  // One focus node per playlist's menu button, so a moved playlist can take
+  // the remote's focus back (a reorder otherwise drops it).
+  final _menuNodes = <String, FocusNode>{};
+
+  @override
+  void dispose() {
+    for (final n in _menuNodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
   /// The sheet's own messenger: a snackbar sent to the Settings page would
   /// sit behind this modal sheet, where the result can't be read.
   final _messenger = GlobalKey<ScaffoldMessengerState>();
@@ -1592,6 +1605,24 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
     }
   }
 
+  // Playlist order is kept in the preferences; the list reloads in the new
+  // order.
+  Future<void> _setOrder(List<String> ids) async {
+    final prefs = await ref.read(appPreferencesProvider.future);
+    await prefs.setPlaylistOrder(ids);
+    ref.invalidate(allSourcesProvider);
+  }
+
+  Future<void> _moveSource(List<Source> sources, Source s, int delta) async {
+    await _setOrder(moveInOrder([for (final x in sources) x.id], s.id, delta));
+    await ref.read(allSourcesProvider.future);
+    // Once the list has been rebuilt in the new order, put the remote's focus
+    // back on the playlist that moved.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _menuNodes[s.id]?.requestFocus();
+    });
+  }
+
   void _showInfoPanel(BuildContext context, Source source) {
     showModalBottomSheet<void>(
       context: context,
@@ -1642,15 +1673,33 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
           ),
           if ((sourcesAsync.value?.length ?? 0) > 1)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                context.l10n.settingsChoosePlaylistHint,
-                style: Theme.of(context).textTheme.bodySmall,
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.l10n.settingsChoosePlaylistHint,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TvActivatable(
+                    onTap: () => _setOrder(
+                        idsSortedByName(sourcesAsync.value ?? const [])),
+                    builder: (onTap) => TextButton.icon(
+                      icon: const Icon(Icons.sort_by_alpha_rounded, size: 18),
+                      label: const Text('Sort A–Z'),
+                      onPressed: onTap,
+                    ),
+                  ),
+                ],
               ),
             ),
           const Divider(height: 1),
           Expanded(
             child: sourcesAsync.when(
+              // Keep the list on screen while it reloads (a move), or the
+              // remote's focus is lost with it.
+              skipLoadingOnReload: true,
               loading: () => const LoadingView(),
               error: (_, __) =>
                   Center(child: Text(context.l10n.settingsPlaylistsLoadError)),
@@ -1666,6 +1715,12 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                 return TvFollowFocus(child: ListView.builder(
                   controller: controller,
                   itemCount: sources.length + allOffset,
+                  // A moved playlist keeps its row (and the remote's focus).
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<String>) return null;
+                    final i = sources.indexWhere((s) => s.id == key.value);
+                    return i < 0 ? null : i + allOffset;
+                  },
                   itemBuilder: (context, index) {
                     if (index < allOffset) {
                       final allActive = activeSourceId == null;
@@ -1694,6 +1749,9 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                     final isEpgRefreshing = _refreshingEpg.contains(s.id);
                     final isBusy = isPlaylistRefreshing || isEpgRefreshing;
                     return TvRevealOnFocus(
+                      // Keyed so the remote's focus follows a playlist that
+                      // is moved.
+                      key: ValueKey(s.id),
                       child: TvActivatable(
                         // A busy row stays focusable (doing nothing), or the
                         // remote's focus on its refresh button is lost.
@@ -1729,10 +1787,19 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                                     : () => _refreshPlaylist(s.id),
                               ),
                               _SourceMenu(
+                                focusNode: _menuNodes.putIfAbsent(
+                                    s.id, () => FocusNode()),
                                 enabled: !isBusy,
                                 onEdit: () => _editSource(s),
                                 onInfo: () => _showInfoPanel(context, s),
                                 onRefreshGuide: () => _refreshEpg(s.id),
+                                onMoveUp: multiSource && index - allOffset > 0
+                                    ? () => _moveSource(sources, s, -1)
+                                    : null,
+                                onMoveDown: multiSource &&
+                                        index - allOffset < sources.length - 1
+                                    ? () => _moveSource(sources, s, 1)
+                                    : null,
                                 onRemove: () =>
                                     _confirmDelete(context, s.id, s.nickname),
                               ),
@@ -1787,9 +1854,16 @@ class _SourceMenu extends StatelessWidget {
     required this.onInfo,
     required this.onRefreshGuide,
     required this.onRemove,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.focusNode,
   });
 
+  final FocusNode? focusNode;
   final bool enabled;
+  // Null when the playlist is already first / last (or the only one).
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
   final VoidCallback onEdit;
   final VoidCallback onInfo;
   final VoidCallback onRefreshGuide;
@@ -1813,6 +1887,7 @@ class _SourceMenu extends StatelessWidget {
     }
 
     return TvFocusable(
+      focusNode: focusNode,
       wrapsGesture: false,
       borderRadius: BorderRadius.circular(20),
       onTap: () => enabled ? menuKey.currentState?.showButtonMenu() : null,
@@ -1825,12 +1900,18 @@ class _SourceMenu extends StatelessWidget {
             3 => onEdit(),
             0 => onInfo(),
             1 => onRefreshGuide(),
+            4 => onMoveUp?.call(),
+            5 => onMoveDown?.call(),
             _ => onRemove(),
           },
           itemBuilder: (_) => [
             item(3, Icons.edit_outlined, context.l10n.settingsEditPlaylist),
             item(0, Icons.info_outline, context.l10n.settingsPlaylistInfo),
             item(1, Icons.event_note_outlined, context.l10n.settingsRefreshTvGuide),
+            if (onMoveUp != null)
+              item(4, Icons.arrow_upward_rounded, 'Move up'),
+            if (onMoveDown != null)
+              item(5, Icons.arrow_downward_rounded, 'Move down'),
             const PopupMenuDivider(),
             item(2, Icons.delete_outline, context.l10n.settingsRemove, error),
           ],

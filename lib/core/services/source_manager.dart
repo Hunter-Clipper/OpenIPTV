@@ -8,9 +8,11 @@ import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/parsers/m3u_parser.dart';
 import 'package:open_iptv/core/parsers/xtream_client.dart';
 import 'package:open_iptv/core/services/epg_service.dart';
+import 'package:open_iptv/core/services/playlist_order.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/local_playlists.dart';
+import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/shared/utils/redact.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
@@ -53,8 +55,10 @@ SourceManager sourceManager(Ref ref) {
 }
 
 @Riverpod(keepAlive: true)
-Future<List<Source>> allSources(Ref ref) {
-  return ref.watch(appDatabaseProvider).getAllSources();
+Future<List<Source>> allSources(Ref ref) async {
+  final sources = await ref.watch(appDatabaseProvider).getAllSources();
+  final prefs = await ref.watch(appPreferencesProvider.future);
+  return orderSources(sources, prefs.playlistOrder);
 }
 
 final _defaultLocalPlaylists = LocalPlaylists();
