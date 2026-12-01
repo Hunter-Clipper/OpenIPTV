@@ -1419,6 +1419,18 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
   final _refreshingPlaylist = <String>{};
   final _refreshingEpg = <String>{};
 
+  // One focus node per playlist's menu button, so a moved playlist can take
+  // the remote's focus back (a reorder otherwise drops it).
+  final _menuNodes = <String, FocusNode>{};
+
+  @override
+  void dispose() {
+    for (final n in _menuNodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
   /// The sheet's own messenger: a snackbar sent to the Settings page would
   /// sit behind this modal sheet, where the result can't be read.
   final _messenger = GlobalKey<ScaffoldMessengerState>();
@@ -1601,8 +1613,15 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
     ref.invalidate(allSourcesProvider);
   }
 
-  Future<void> _moveSource(List<Source> sources, Source s, int delta) =>
-      _setOrder(moveInOrder([for (final x in sources) x.id], s.id, delta));
+  Future<void> _moveSource(List<Source> sources, Source s, int delta) async {
+    await _setOrder(moveInOrder([for (final x in sources) x.id], s.id, delta));
+    await ref.read(allSourcesProvider.future);
+    // Once the list has been rebuilt in the new order, put the remote's focus
+    // back on the playlist that moved.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _menuNodes[s.id]?.requestFocus();
+    });
+  }
 
   void _showInfoPanel(BuildContext context, Source source) {
     showModalBottomSheet<void>(
@@ -1678,6 +1697,9 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
           const Divider(height: 1),
           Expanded(
             child: sourcesAsync.when(
+              // Keep the list on screen while it reloads (a move), or the
+              // remote's focus is lost with it.
+              skipLoadingOnReload: true,
               loading: () => const LoadingView(),
               error: (_, __) =>
                   Center(child: Text(context.l10n.settingsPlaylistsLoadError)),
@@ -1693,6 +1715,12 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                 return TvFollowFocus(child: ListView.builder(
                   controller: controller,
                   itemCount: sources.length + allOffset,
+                  // A moved playlist keeps its row (and the remote's focus).
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<String>) return null;
+                    final i = sources.indexWhere((s) => s.id == key.value);
+                    return i < 0 ? null : i + allOffset;
+                  },
                   itemBuilder: (context, index) {
                     if (index < allOffset) {
                       final allActive = activeSourceId == null;
@@ -1759,6 +1787,8 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                                     : () => _refreshPlaylist(s.id),
                               ),
                               _SourceMenu(
+                                focusNode: _menuNodes.putIfAbsent(
+                                    s.id, () => FocusNode()),
                                 enabled: !isBusy,
                                 onEdit: () => _editSource(s),
                                 onInfo: () => _showInfoPanel(context, s),
@@ -1826,8 +1856,10 @@ class _SourceMenu extends StatelessWidget {
     required this.onRemove,
     this.onMoveUp,
     this.onMoveDown,
+    this.focusNode,
   });
 
+  final FocusNode? focusNode;
   final bool enabled;
   // Null when the playlist is already first / last (or the only one).
   final VoidCallback? onMoveUp;
@@ -1855,6 +1887,7 @@ class _SourceMenu extends StatelessWidget {
     }
 
     return TvFocusable(
+      focusNode: focusNode,
       wrapsGesture: false,
       borderRadius: BorderRadius.circular(20),
       onTap: () => enabled ? menuKey.currentState?.showButtonMenu() : null,
