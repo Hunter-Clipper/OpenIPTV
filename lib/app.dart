@@ -45,6 +45,8 @@ import 'package:open_iptv/features/updates/update_dialog.dart';
 import 'package:open_iptv/features/settings/backup_screen.dart';
 import 'package:open_iptv/features/settings/parental_screen.dart';
 import 'package:open_iptv/features/settings/guide_data_screen.dart';
+import 'package:open_iptv/features/settings/storage_screen.dart';
+import 'package:open_iptv/core/services/storage_cache.dart';
 import 'package:open_iptv/features/settings/extra_guides_screen.dart';
 import 'package:open_iptv/features/settings/power_user_screen.dart';
 import 'package:open_iptv/features/settings/profile_picker_screen.dart';
@@ -221,6 +223,8 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
   Future<void> _runStorageDiagnostics(WidgetRef ref, AppDatabase db) async {
     await Future<void>.delayed(const Duration(seconds: 20));
     await db.logStorageStats();
+    // Keep the picture cache under its size limit.
+    await pruneImageCache().catchError((Object _) => 0);
     final free = await freeDiskBytes();
     if (free == null) return;
     if (await db.compactIfBloated(freeDiskBytes: free)) {
@@ -338,6 +342,10 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
                 GoRoute(
                   path: 'parental',
                   builder: (_, __) => const ParentalScreen(),
+                ),
+                GoRoute(
+                  path: 'storage',
+                  builder: (_, __) => const StorageScreen(),
                 ),
                 GoRoute(
                   path: 'guide-data',
