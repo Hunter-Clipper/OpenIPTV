@@ -36,6 +36,7 @@ const _kAskStartOver = 'ask_start_over';
 const _kSportsEnabled = 'sports_enabled'; // the Sports tab (off by default)
 const _kSportsLeagues = 'sports_leagues'; // league ids; absent = defaults
 const _kSportsFollowed = 'sports_followed_teams';
+const _kPlaylistOrder = 'playlist_order';
 const _kSportsHideScores = 'sports_hide_scores';
 const _kSportsReminders = 'sports_reminders';
 const _kPanelTimeoutSeconds = 'panel_timeout_seconds'; // player controls
@@ -215,6 +216,12 @@ class AppPreferences {
       _prefs.getStringList(_kSportsFollowed) ?? const [];
   Future<void> setSportsFollowedTeams(List<String> v) =>
       _prefs.setStringList(_kSportsFollowed, v);
+
+  /// Playlist ids in the order the user arranged them (empty = as added).
+  List<String> get playlistOrder =>
+      _prefs.getStringList(_kPlaylistOrder) ?? const [];
+  Future<void> setPlaylistOrder(List<String> v) =>
+      _prefs.setStringList(_kPlaylistOrder, v);
 
   bool get sportsHideScores => _prefs.getBool(_kSportsHideScores) ?? false;
   Future<void> setSportsHideScores(bool v) =>
