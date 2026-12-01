@@ -5,6 +5,9 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+**Fixed**
+- **The OpenIPTV picture on the TV home screen is now centred.** The logo and name were sitting a little to the left, with more empty space on one side than the other. Thanks to the owner for spotting it (issue #183).
+
 **Improved**
 - **A calmer message if part of a screen ever fails.** Until now, when something could not be drawn, you saw a plain grey block, which once covered the whole bottom bar on some phones and hid Settings and Search. Now a small message, "Something went wrong here", with a hint to go back or update the app, takes its place, and the rest of the app keeps working.
 - **Built-in labels can no longer take a screen down.** If a language is ever missing text for things like tab names or dialog buttons, they now show in English instead of crashing the screen. Languages the app ships keep their own words.
