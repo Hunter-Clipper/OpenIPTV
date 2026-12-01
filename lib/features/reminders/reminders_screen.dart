@@ -9,6 +9,7 @@ import 'package:open_iptv/features/live_tv/channel_list_screen.dart';
 import 'package:open_iptv/shared/widgets/empty_state_view.dart';
 import 'package:open_iptv/shared/widgets/settings_group.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
+import 'package:open_iptv/ui/platform_helper.dart';
 
 import 'programme_reminders.dart';
 import 'reminders_providers.dart';
@@ -60,6 +61,15 @@ class RemindersScreen extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 32),
                 children: [
+                  if (PlatformHelper.isTVDevice)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                      child: Text(
+                        'Press OK to open a programme\'s channel. '
+                        'Hold OK to remove a reminder.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   SettingsGroup(
                     title: '',
                     children: [
@@ -145,10 +155,15 @@ class _ReminderTile extends ConsumerWidget {
           theme.colorScheme.onSurfaceVariant
         ),
     };
-    return TvActivatable(
+    void remove() =>
+        ref.read(programmeRemindersProvider.notifier).remove(reminder.id);
+    return TvFocusable(
+      wrapsGesture: false,
       autofocus: autofocus,
       onTap: () => _open(context, ref),
-      builder: (_) => ListTile(
+      // Hold OK: remove it (a remote can't reach the cross).
+      onLongPress: remove,
+      child: ListTile(
         leading: IconBadge(
           icon: phase == ReminderPhase.finished
               ? Icons.history_rounded
