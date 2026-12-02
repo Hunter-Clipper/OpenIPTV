@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/core/models/channel.dart';
 import 'package:open_iptv/core/models/programme.dart';
@@ -95,8 +96,11 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
     final list = cat == _favorites
         ? all.where((c) => favIds.contains(c.id)).toList()
         : all.where((c) => c.categories.contains(cat)).toList();
-    if (ref.watch(contentSortProvider) == 'az') {
+    final sort = ref.watch(contentSortProvider);
+    if (sort == 'az') {
       list.sort((a, b) => a.name.compareTo(b.name));
+    } else if (sort == 'custom') {
+      return applyChannelOrder(list, ref.watch(channelCustomProvider).order);
     }
     return list;
   }

@@ -9,6 +9,8 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 - **Reminders for programmes you don't want to miss.** In the TV guide, hold OK (or long-press) on a programme that hasn't started yet and choose **Remind me**. A small bell appears on it, and a notification tells you shortly before it begins (somewhere between 5 and 20 minutes ahead). Hold OK again and choose **Remove reminder** to cancel. Android may ask once for permission to show notifications.
 - **A list of all your reminders.** Settings → Reminders shows everything you asked to be told about, soonest first, marked *Upcoming*, *On now* or *Finished*. Press OK on one to open the channel; on a channel with catch-up, a finished programme opens in catch-up instead. The cross removes a reminder. Finished ones tidy themselves away after a day (issue #173).
 
+- **Put your channels in your own order.** Settings → Live TV → Arrange Channels lets you pick a list (Favorites or any category) and move its channels where you want them. On a TV, press OK on a channel to pick it up, move it with Up and Down, and press OK to put it down; on a phone, drag the handle. Every move is saved at once, and a new **My order** choice in Sort Order (also on the sort button in Live TV) shows channels your way. Channels you never arranged follow in the provider's order, so nothing goes missing. "Reset to the provider's order" undoes it all (part of issue #165).
+
 **Fixed**
 - **The OpenIPTV picture on the TV home screen is now centred.** The logo and name were sitting a little to the left, with more empty space on one side than the other. Thanks to the owner for spotting it (issue #183).
 

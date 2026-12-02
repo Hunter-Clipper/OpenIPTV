@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_iptv/core/models/channel.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
@@ -11,25 +12,36 @@ import 'package:open_iptv/shared/utils/display_name.dart';
 /// has given channels. Both are display-only: search, sorting and the
 /// provider's data keep using the real names.
 class ChannelCustom {
-  const ChannelCustom({this.hidden = const {}, this.names = const {}});
+  const ChannelCustom(
+      {this.hidden = const {}, this.names = const {}, this.order = const []});
 
   final Set<String> hidden;
   final Map<String, String> names;
 
+  /// The channels the profile has arranged, first to last ("My order").
+  final List<String> order;
+
   static const empty = ChannelCustom();
 
-  bool get isEmpty => hidden.isEmpty && names.isEmpty;
+  bool get isEmpty => hidden.isEmpty && names.isEmpty && order.isEmpty;
 
   Map<String, Object?> toJson() => {
         'hidden': hidden.toList()..sort(),
         'names': names,
+        'order': order,
       };
 
   static ChannelCustom fromJson(Object? json) {
     if (json is! Map) return empty;
     final hidden = json['hidden'];
     final names = json['names'];
+    final order = json['order'];
     return ChannelCustom(
+      order: [
+        if (order is List)
+          for (final o in order)
+            if (o is String) o,
+      ],
       hidden: {
         if (hidden is List)
           for (final h in hidden)
@@ -91,12 +103,17 @@ class ChannelCustomNotifier extends Notifier<ChannelCustom> {
   }
 
   Future<void> hide(String channelId) =>
-      _save(ChannelCustom(hidden: {...state.hidden, channelId}, names: state.names));
+      _save(ChannelCustom(
+          hidden: {...state.hidden, channelId},
+          names: state.names,
+          order: state.order));
 
   Future<void> unhide(String channelId) => _save(ChannelCustom(
-      hidden: {...state.hidden}..remove(channelId), names: state.names));
+      hidden: {...state.hidden}..remove(channelId),
+      names: state.names,
+      order: state.order));
 
-  Future<void> unhideAll() => _save(ChannelCustom(names: state.names));
+  Future<void> unhideAll() => _save(ChannelCustom(names: state.names, order: state.order));
 
   /// Gives a channel a display name; a blank name goes back to the original.
   Future<void> rename(String channelId, String? name) {
@@ -107,8 +124,19 @@ class ChannelCustomNotifier extends Notifier<ChannelCustom> {
     } else {
       names[channelId] = clean;
     }
-    return _save(ChannelCustom(hidden: state.hidden, names: names));
+    return _save(
+        ChannelCustom(hidden: state.hidden, names: names, order: state.order));
   }
+
+  /// Saves the arrangement of one list of channels (top to bottom).
+  Future<void> arrange(List<String> arranged) => _save(ChannelCustom(
+      hidden: state.hidden,
+      names: state.names,
+      order: arrangeIntoOrder(state.order, arranged)));
+
+  /// Goes back to the provider's order.
+  Future<void> resetOrder() => _save(
+      ChannelCustom(hidden: state.hidden, names: state.names));
 }
 
 /// The names the user gave channels, near the root so any widget can show

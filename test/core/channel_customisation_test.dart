@@ -18,6 +18,15 @@ void main() {
       expect(back['p1']!.names, {'c3': 'News'});
     });
 
+    test('the arranged order is kept, and counts as a setting', () {
+      final json = encodeChannelCustom({
+        'p1': const ChannelCustom(order: ['c3', 'c1']),
+      });
+      expect(parseChannelCustom(json)['p1']!.order, ['c3', 'c1']);
+      expect(parseChannelCustom('{"p":{"order":["a",1,"b"]}}')['p']!.order,
+          ['a', 'b']);
+    });
+
     test('bad or missing data reads as nothing', () {
       expect(parseChannelCustom(null), isEmpty);
       expect(parseChannelCustom(''), isEmpty);
