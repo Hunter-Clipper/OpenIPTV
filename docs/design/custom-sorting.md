@@ -61,3 +61,13 @@ a phone page where a power user can sort, hide, show and rename everything.
   phone is refused while one has the session (single active editor).
 - A stale draft (the TV changed since the page loaded) is detected with a
   revision number; the page offers "Reload" rather than overwriting.
+
+## Privacy notice (owner, 2026-12-01)
+The user must be told, plainly, on **both the TV's QR screen and the phone
+page**, that no data is ever sent outside their home: the page and everything
+they change travel only between the phone and the TV over the local network, no
+outside service is involved, and the code is open for anyone to audit on
+GitHub (link to the repository). This must be true, so the server binds only
+the LAN address, serves no third-party scripts, fonts or images, and makes no
+outbound requests. A test asserts the page contains no external URLs other than
+the GitHub link.

@@ -7,6 +7,7 @@ import 'package:open_iptv/features/live_tv/change_guide_screen.dart';
 import 'package:open_iptv/core/services/guide_assignment_service.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
@@ -293,7 +294,10 @@ class _LiveCategoryScreenState extends ConsumerState<LiveCategoryScreen> {
           .where((c) => c.categories.contains(widget.category))
           .toList();
     }
-    if (sort == 'az') {
+    if (sort == 'custom') {
+      result = applyChannelOrder(
+          result, ref.read(channelCustomProvider).order);
+    } else if (sort == 'az') {
       result.sort((a, b) => a.name.compareTo(b.name));
     } else {
       result.sort((a, b) {

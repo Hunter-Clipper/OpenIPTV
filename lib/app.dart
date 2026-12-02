@@ -46,6 +46,7 @@ import 'package:open_iptv/features/settings/backup_screen.dart';
 import 'package:open_iptv/features/settings/parental_screen.dart';
 import 'package:open_iptv/features/settings/guide_data_screen.dart';
 import 'package:open_iptv/features/settings/storage_screen.dart';
+import 'package:open_iptv/features/live_tv/arrange_channels_screen.dart';
 import 'package:open_iptv/core/services/storage_cache.dart';
 import 'package:open_iptv/features/settings/extra_guides_screen.dart';
 import 'package:open_iptv/features/settings/power_user_screen.dart';
@@ -342,6 +343,10 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
                 GoRoute(
                   path: 'parental',
                   builder: (_, __) => const ParentalScreen(),
+                ),
+                GoRoute(
+                  path: 'arrange-channels',
+                  builder: (_, __) => const ArrangeChannelsScreen(),
                 ),
                 GoRoute(
                   path: 'storage',

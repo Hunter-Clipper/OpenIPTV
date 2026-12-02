@@ -601,13 +601,22 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: Text(
             sort == 'az'
                 ? context.l10n.settingsSortAz
-                : context.l10n.settingsSortProvider,
+                : sort == 'custom'
+                    ? 'My order'
+                    : context.l10n.settingsSortProvider,
             style: theme.textTheme.bodySmall,
           ),
           onTap: () => _showSortOrderDialog(context, ref, sort),
         ),
       );
     }),
+    _NavTile(
+      leading: const Icon(Icons.swap_vert_rounded),
+      title: 'Arrange Channels',
+      subtitle: Text('Put channels in your own order',
+          style: theme.textTheme.bodySmall),
+      onTap: () => context.push('/settings/arrange-channels'),
+    ),
     if (isAdmin)
       InfoTooltip(
         id: 'settings_hidden_cats',
@@ -904,6 +913,14 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () async {
                 Navigator.of(ctx).pop();
                 await setContentSort(ref, 'az', prefs);
+              },
+            ),
+            _DialogChoice(
+              label: 'My order',
+              selected: current == 'custom',
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await setContentSort(ref, 'custom', prefs);
               },
             ),
           ],

@@ -15,6 +15,7 @@ import 'package:open_iptv/shared/utils/format.dart';
 import 'package:open_iptv/core/services/guide_assignment_service.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/core/models/channel.dart';
@@ -850,7 +851,11 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     final profile = ref.watch(activeProfileProvider).value;
     final prefs = ref.watch(appPreferencesProvider).value;
     final unlocked = ref.watch(parentalSessionUnlockedProvider);
-    final az = ref.watch(contentSortProvider) == 'az';
+    final sortMode = ref.watch(contentSortProvider);
+    final az = sortMode == 'az';
+    final myOrder = sortMode == 'custom'
+        ? ref.watch(channelCustomProvider.select((c) => c.order))
+        : const <String>[];
     final isKid = profile?.isKidsProfile ?? false;
     final favIds = (profile?.favoriteChannelIds ?? const <String>[]).toSet();
     bool allowed(Channel c) => !isKid || !c.categories.any(isAdultCategory);
@@ -864,6 +869,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
       identityHashCode(profile),
       identityHashCode(recentRaw),
       az,
+      identityHashCode(myOrder),
       isKid,
     );
     if (_baseKey != baseKey) {
@@ -925,6 +931,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     List<Channel> sorted(Iterable<Channel> list) {
       final out = list.toList();
       if (az) out.sort((a, b) => a.name.compareTo(b.name));
+      if (sortMode == 'custom') return applyChannelOrder(out, myOrder);
       return out;
     }
 
