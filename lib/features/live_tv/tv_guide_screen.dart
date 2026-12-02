@@ -973,6 +973,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
               actions: {
                 DirectionalFocusIntent: _ColumnDirectionalAction(
                   columnNode: _columnNode,
+                  gridNode: _gridNode,
                   onRight: _enterGrid,
                   onLeft: () =>
                       TvNavRailFocus.maybeOf(context)?.requestFocus(),
@@ -1786,11 +1787,13 @@ class _CategoryItem extends StatelessWidget {
 class _ColumnDirectionalAction extends Action<DirectionalFocusIntent> {
   _ColumnDirectionalAction({
     required this.columnNode,
+    required this.gridNode,
     required this.onRight,
     required this.onLeft,
   });
 
   final FocusNode columnNode;
+  final FocusNode gridNode;
   final VoidCallback onRight;
   final VoidCallback onLeft;
 
@@ -1803,9 +1806,15 @@ class _ColumnDirectionalAction extends Action<DirectionalFocusIntent> {
         onLeft();
       case TraversalDirection.up:
       case TraversalDirection.down:
+        // At the first/last category the key stops: with the guide left
+        // out of the search, focus (and so scrolling) can never reach it.
         final before = primaryFocus;
-        if (before == null || !before.focusInDirection(intent.direction)) {
-          break;
+        if (before == null) break;
+        gridNode.descendantsAreFocusable = false;
+        try {
+          before.focusInDirection(intent.direction);
+        } finally {
+          scheduleMicrotask(() => gridNode.descendantsAreFocusable = true);
         }
         scheduleMicrotask(() {
           if (!columnNode.hasFocus) before.requestFocus();

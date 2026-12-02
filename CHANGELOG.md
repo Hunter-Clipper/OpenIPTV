@@ -5,6 +5,9 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+**Fixed**
+- **On the TV, holding Down or Up now stops at the end of each list.** Holding the button on the side menu used to carry on into the categories, and holding it at the bottom of the categories carried on into the channels. Each section (side menu, categories, channel guide) now stays put when you reach its top or bottom.
+
 ## 0.18.0 — 2026-12-01
 
 **Make it yours: put your lists in your own order.** This release is about arranging and tidying what you watch, on the phone and on the TV.
