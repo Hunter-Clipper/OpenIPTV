@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:open_iptv/features/settings/organizer_dialog.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -610,6 +611,15 @@ class SettingsScreen extends ConsumerWidget {
         ),
       );
     }),
+    if (PlatformHelper.isTV(context))
+      _NavTile(
+        leading: const Icon(Icons.qr_code_2_rounded),
+        title: 'Organise from Your Phone',
+        subtitle: Text('Sort, hide and rename with your phone',
+            style: theme.textTheme.bodySmall),
+        onTap: () => showOrganizerDialog(context,
+            accent: Theme.of(context).colorScheme.primary),
+      ),
     _NavTile(
       leading: const Icon(Icons.swap_vert_rounded),
       title: 'Arrange Channels',

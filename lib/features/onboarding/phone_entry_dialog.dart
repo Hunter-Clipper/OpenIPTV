@@ -189,7 +189,7 @@ class _PhoneEntryDialogState extends State<_PhoneEntryDialog>
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _QrCode(data: code.toString(), size: 220),
+                  QrCodeView(data: code.toString(), size: 220),
                   const SizedBox(width: 24),
                   Expanded(
                     child: Column(
@@ -232,8 +232,8 @@ class _PhoneEntryDialogState extends State<_PhoneEntryDialog>
 }
 
 /// A QR code drawn black on white with the quiet zone the spec asks for.
-class _QrCode extends StatelessWidget {
-  const _QrCode({required this.data, required this.size});
+class QrCodeView extends StatelessWidget {
+  const QrCodeView({super.key, required this.data, required this.size});
 
   final String data;
   final double size;
