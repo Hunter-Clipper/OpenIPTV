@@ -584,6 +584,18 @@ class BackupManager {
       },
     ),
     PreferenceEntry(
+      key: 'playlistOrder',
+      encode: (p) => p.playlistOrder,
+      decode: (p, v) async {
+        if (v is List) {
+          await p.setPlaylistOrder([
+            for (final id in v)
+              if (id is String) id,
+          ]);
+        }
+      },
+    ),
+    PreferenceEntry(
       key: 'channelCustom',
       encode: (p) => p.channelCustomJson,
       decode: (p, v) async {

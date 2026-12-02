@@ -38,6 +38,7 @@ const _expectedBackupKeys = {
   'guideTwoLineTitles',
   'guideHighlightPlaying',
   'channelCustom',
+  'playlistOrder',
   'fontScale',
   'language',
   'overlayOpacity',
@@ -133,7 +134,9 @@ void main() {
       await prefs.setGuideTwoLineNames(false);
       await prefs.setGuideTwoLineTitles(true);
       await prefs.setGuideHighlightPlaying(false);
-      await prefs.setChannelCustomJson('{"p1":{"hidden":["c1"],"names":{"c2":"News"}}}');
+      await prefs.setChannelCustomJson(
+          '{"p1":{"hidden":["c1"],"names":{"c2":"News"},"order":["c3","c2"]}}');
+      await prefs.setPlaylistOrder(['s2', 's1']);
       await prefs.setOverlayOpacity('clear');
       await prefs.setGuideDaysAhead(3);
       await prefs.setGuideDescriptions(false);
@@ -194,7 +197,8 @@ void main() {
       expect(prefs2.guideTwoLineTitles, isTrue);
       expect(prefs2.guideHighlightPlaying, isFalse);
       expect(prefs2.channelCustomJson,
-          '{"p1":{"hidden":["c1"],"names":{"c2":"News"}}}');
+          '{"p1":{"hidden":["c1"],"names":{"c2":"News"},"order":["c3","c2"]}}');
+      expect(prefs2.playlistOrder, ['s2', 's1']);
       expect(prefs2.overlayOpacity, 'clear');
       expect(prefs2.guideDaysAhead, 3);
       expect(prefs2.guideDescriptions, isFalse);

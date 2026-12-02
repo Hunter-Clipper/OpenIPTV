@@ -122,6 +122,33 @@ void main() {
     expect(news.map((i) => i.id), ['ch|news']);
   });
 
+  test('categories follow the profile\'s own order', () async {
+    final base = profile();
+    final arranged = Profile(
+      id: base.id,
+      name: base.name,
+      avatarEmoji: base.avatarEmoji,
+      createdAt: now,
+      updatedAt: now,
+      categoryOrder: const ['Kids', 'News'],
+    );
+    final lib = await library(arranged);
+    final cats = (await lib.children('live')).map((i) => i.title).toList();
+    expect(cats.indexOf('Kids'), lessThan(cats.indexOf('News')));
+    expect(cats.indexOf('Kids'), lessThan(cats.indexOf('Adult')));
+  });
+
+  test('channels follow My order when it is the chosen sort', () async {
+    await db.upsertChannels([ch('news2', 'News 25', 'News')]);
+    const custom = '{"p1":{"order":["news2","news"]}}';
+    final mine = await library(profile(),
+        prefs: {'content_sort': 'custom', 'channel_custom': custom});
+    expect((await mine.children('live/cat|News')).map((i) => i.id),
+        ['ch|news2', 'ch|news', 'ch|other']);
+    final plain = await library(profile(), prefs: {'channel_custom': custom});
+    expect((await plain.children('live/cat|News')).first.id, 'ch|news');
+  });
+
   test('favourites and clean names', () async {
     final lib = await library(profile(favChannels: ['news']));
     final fav = await lib.children('live/fav');
