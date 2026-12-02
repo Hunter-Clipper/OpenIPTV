@@ -21,6 +21,16 @@
 > community-maintained [iptv-org/iptv](https://github.com/iptv-org/iptv) repository, which lists freely
 > available channels and is used for our screenshots. 
 
+> [!NOTE]
+> **Forks and unofficial builds.** OpenIPTV is free software (GPL-3.0), so anyone may fork and change it.
+> Forks, rebrands and other apps built from this code are **not affiliated with, endorsed by or supported by
+> this project**, and we are not responsible for what they do or which services they connect to. The only
+> official OpenIPTV builds are the files on this repository's
+> [Releases page](https://github.com/Hunter-Clipper/OpenIPTV/releases). If you are using a differently named
+> app, ask its author, not us. Fork authors: please keep the upstream copyright notices, say clearly that your
+> app is a modified version, and point the in-app updater at your own releases
+> (`--dart-define=OPENIPTV_UPDATE_FEED=…`).
+
 ---
 
 ## Install
