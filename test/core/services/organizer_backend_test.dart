@@ -68,6 +68,26 @@ void main() {
       expect((cats[2] as Map)['hidden'], true);
     });
 
+    test('names are tidied like the TV does, until the user renames', () {
+      final d = OrganizerData(
+        profile: profile(categoryNames: {'Sport': 'My Sport'}),
+        custom: const ChannelCustom(names: {'a': 'Mine'}),
+        playlistOrder: const [],
+        sources: const [],
+        channels: [ch('a', 0, 'News'), ch('b', 1, 'Sport')],
+        sort: 'provider',
+        tidy: (s) => s.toUpperCase(),
+      );
+      final cats = organizerOverview(d)['categories'] as List;
+      expect((cats[0] as Map)['label'], 'NEWS');
+      expect((cats[0] as Map)['default'], 'NEWS');
+      expect((cats[1] as Map)['label'], 'My Sport');
+      final page = organizerChannelPage(d,
+          category: '', query: '', offset: 0, limit: 10);
+      final names = (page['channels'] as List).map((c) => (c as Map)['name']);
+      expect(names, ['Mine', 'CHAN B']);
+    });
+
     test('follows the profile category order', () {
       final o = organizerOverview(data(p: profile(categoryOrder: ['Kids', 'News'])));
       expect((o['categories'] as List).map((c) => (c as Map)['name']),

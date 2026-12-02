@@ -19,7 +19,10 @@ class OrganizerData {
     required this.sources,
     required this.channels,
     required this.sort,
+    this.tidy = _same,
   });
+
+  static String _same(String s) => s;
 
   final Profile profile;
   final ChannelCustom custom;
@@ -31,6 +34,10 @@ class OrganizerData {
 
   /// 'provider' | 'az' | 'custom'.
   final String sort;
+
+  /// The app's own tidying of a provider name (what the TV shows when the
+  /// user has not renamed it).
+  final String Function(String) tidy;
 }
 
 /// What a saved draft changes. Null means "leave it alone".
@@ -94,7 +101,8 @@ List<Map<String, Object?>> organizerCategories(OrganizerData d) {
     for (final n in names)
       {
         'name': n,
-        'label': d.profile.categoryNames[n] ?? n,
+        'label': d.profile.categoryNames[n] ?? d.tidy(n),
+        'default': d.tidy(n),
         'hidden': hidden.contains(n),
         'count': counts[n],
       },
@@ -138,6 +146,7 @@ Map<String, Object?> organizerChannelPage(
     out = [
       for (final c in out)
         if (c.name.toLowerCase().contains(q) ||
+            d.tidy(c.name).toLowerCase().contains(q) ||
             (d.custom.names[c.id]?.toLowerCase().contains(q) ?? false))
           c,
     ];
@@ -149,7 +158,8 @@ Map<String, Object?> organizerChannelPage(
       for (final c in page)
         {
           'id': c.id,
-          'name': d.custom.names[c.id] ?? c.name,
+          'name': d.custom.names[c.id] ?? d.tidy(c.name),
+          'default': d.tidy(c.name),
           'original': c.name,
           'hidden': d.custom.hidden.contains(c.id),
         },
