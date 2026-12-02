@@ -5,6 +5,10 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-01
+
+**Make it yours: put your lists in your own order.** This release is about arranging and tidying what you watch, on the phone and on the TV.
+
 **New**
 - **Reminders for programmes you don't want to miss.** In the TV guide, hold OK (or long-press) on a programme that hasn't started yet and choose **Remind me**. A small bell appears on it, and a notification tells you shortly before it begins (somewhere between 5 and 20 minutes ahead). Hold OK again and choose **Remove reminder** to cancel. Android may ask once for permission to show notifications.
 - **A list of all your reminders.** Settings → Reminders shows everything you asked to be told about, soonest first, marked *Upcoming*, *On now* or *Finished*. Press OK on one to open the channel; on a channel with catch-up, a finished programme opens in catch-up instead. The cross removes a reminder. Finished ones tidy themselves away after a day (issue #173).
@@ -19,6 +23,7 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 - **The OpenIPTV picture on the TV home screen is now centred.** The logo and name were sitting a little to the left, with more empty space on one side than the other. Thanks to the owner for spotting it (issue #183).
 
 **Improved**
+- **Android Auto and backups follow your order.** The car's Live TV list now shows your categories in your own order, and your channels in My order when that is your sort. Backups also keep your playlist order, so a restore puts everything back the way you arranged it (part of issue #165).
 - **A Storage page, and a size limit on pictures.** Settings → Storage shows how much space the app uses (pictures, temporary files, and your playlists, guide and history) and has buttons to clear the pictures and temporary files. They load again as you browse. Posters and logos the app keeps for speed are now also capped at 256 MB, with the oldest removed first, so they can no longer fill a TV's storage (the Chromecast once ran short of space and an update would not install).
 - **Put your playlists in the order you like.** With more than one playlist, open Settings → Playlists, then the ⋮ menu on a playlist, and choose **Move up** or **Move down**. There is also a **Sort A–Z** button. The order is kept, and any playlist you add later goes at the end (part of issue #165).
 - **A calmer message if part of a screen ever fails.** Until now, when something could not be drawn, you saw a plain grey block, which once covered the whole bottom bar on some phones and hid Settings and Search. Now a small message, "Something went wrong here", with a hint to go back or update the app, takes its place, and the rest of the app keeps working.

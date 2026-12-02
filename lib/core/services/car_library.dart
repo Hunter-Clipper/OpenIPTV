@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:open_iptv/core/models/channel.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
+import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/core/models/episode.dart';
 import 'package:open_iptv/core/models/movie.dart';
 import 'package:open_iptv/core/models/profile.dart';
@@ -135,8 +137,8 @@ class CarLibrary {
         ];
       case 'live/fav':
         final fav = c.profile.favoriteChannelIds.toSet();
-        return _channelItems(c, (await _channels(c))
-            .where((ch) => fav.contains(ch.id)));
+        return _channelItems(c, _inUserOrder(c, (await _channels(c))
+            .where((ch) => fav.contains(ch.id))));
       case 'live/recent':
         final recent = await db
             .watchRecentChannels(c.profile.id, sourceId: c.sourceId)
@@ -144,8 +146,8 @@ class CarLibrary {
         return _channelItems(c, recent.where((ch) => c.allowChannel(ch)));
       case 'live/cat':
         final cat = parts.sublist(1).join('|');
-        return _channelItems(c, (await _channels(c))
-            .where((ch) => ch.categories.contains(cat)));
+        return _channelItems(c, _inUserOrder(c, (await _channels(c))
+            .where((ch) => ch.categories.contains(cat))));
       case movies:
         return [
           _folder('mov/cw', l10n.carLibraryContinueWatching),
@@ -287,17 +289,22 @@ class CarLibrary {
     return all.where(c.allowChannel).toList();
   }
 
-  Future<List<String>> _channelCategories(_Ctx c) async {
-    final seen = <String>{};
-    final cats = <String>[];
-    for (final ch in await _channels(c)) {
-      for (final cat in ch.categories) {
-        if (c.allowCategory(cat) && seen.add(cat)) cats.add(cat);
-      }
-    }
-    if (c.prefs.contentSort == 'az') cats.sort();
-    return cats;
-  }
+  /// Live TV's categories in the order the phone shows them: the profile's
+  /// own arrangement first, then A-Z or the provider's order.
+  Future<List<String>> _channelCategories(_Ctx c) async => liveCategories(
+        await _channels(c),
+        hidden: c._hidden,
+        isKid: c.profile.isKidsProfile,
+        az: c.prefs.contentSort == 'az',
+        order: c.profile.categoryOrder,
+        skip: (cat) => !c.allowCategory(cat),
+      );
+
+  /// [channels] in "My order" when that is the chosen sort, else untouched.
+  List<Channel> _inUserOrder(_Ctx c, Iterable<Channel> channels) =>
+      c.prefs.contentSort == 'custom'
+          ? applyChannelOrder(channels.toList(), c._custom.order)
+          : channels.toList();
 
   Future<List<Movie>> _movies(_Ctx c) async =>
       (await db.getAllMovies(profileId: c.profile.id))
