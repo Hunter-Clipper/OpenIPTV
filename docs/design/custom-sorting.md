@@ -1,5 +1,15 @@
 # Custom sorting, hiding and renaming (issue #165)
 
+**Status (2026-12-01): built, merged to main (PRs #204, #206, #207), unreleased.**
+Playlist order + Sort A-Z (#204), Arrange Channels / "My order" (#206),
+Organise from Your Phone (#207). Tested on the Chromecast with real data
+(197 categories load in ~1.4 s; 17,313 channels in ~16 s, then every category
+switch is local). Not built: hiding/renaming whole playlists on the page
+(order only), resetting channel order from the page (use Arrange Channels →
+Reset on the TV), My order in Android Auto. Server: `organizer_server.dart`;
+backend `organizer_backend.dart`; page `organizer_page.dart`; dialog
+`organizer_dialog.dart`. Not tested: touch dragging on a real phone.
+
 Owner brief (2026-12-01): full custom ordering of categories and channels,
 easy and self-explanatory; the same QR idea as "Enter it from your phone" for
 a phone page where a power user can sort, hide, show and rename everything.

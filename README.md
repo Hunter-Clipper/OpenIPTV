@@ -83,6 +83,11 @@
 - **Android Auto:** browse Live TV, Movies and Series on your car's screen and listen while you drive, with play, pause, next and previous on the car display. Your place in movies and episodes is saved. **Parked?** Watch the picture full screen on the car display with the small **OpenIPTV Video** add-on (Settings → Playback → Video in the Car). Cars that limit apps while driving close the picture, and the sound carries on.
 - **Cast to your TV** from your phone: send a channel, movie or episode to a Chromecast or Google TV and keep using the phone as the remote (play, pause, seek, switch channels, volume). Your place in movies and episodes is saved while you cast.
 
+**Make it yours**
+- **Arrange Channels** (Settings → Live TV): pick up a channel with OK and move it where you want it (drag on a phone). A **My order** sort shows your list everywhere, and channels you never moved follow in the provider's order.
+- **Organise from your phone (TV):** scan a QR code and a private page, served by your TV over your own Wi-Fi, lets you order, hide, show and rename playlists, categories and channels. Nothing changes until you press **Save**; nothing ever leaves your home network, and the code is open to read on GitHub.
+- **Playlist order and Sort A–Z**, **reminders** for programmes you don't want to miss (Settings → Reminders), and a **Storage** page (Settings → Storage) that shows what the app uses and clears pictures and temporary files. Pictures are capped at 256 MB.
+
 **For the whole household**
 - Profiles with a "Who's watching?" screen, optional PINs (typed on your device's own number keyboard) and admin/standard roles. On phones, the admin can use their **fingerprint or face** instead of typing the admin PIN.
 - **Parental controls** that lock adult categories behind the admin PIN everywhere (without false alarms like "Adult Swim"). Kids profiles hide adult content entirely.
