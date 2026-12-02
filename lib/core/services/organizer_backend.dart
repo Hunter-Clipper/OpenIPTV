@@ -117,52 +117,40 @@ Map<String, Object?> organizerOverview(OrganizerData d) => {
           {'id': s.id, 'name': s.nickname},
       ],
       'categories': organizerCategories(d),
+      'order': d.custom.order,
       'hasMyOrder': d.custom.order.isNotEmpty,
     };
 
-/// One page of channels for [category] (`''` = every channel, `'Favorites'`),
-/// in the order the profile currently sees them.
-Map<String, Object?> organizerChannelPage(
+/// A batch of every channel in the provider's order. The page keeps them and
+/// does its own filtering and ordering (it is given the saved `order` in the
+/// overview), so nothing here depends on a category or a search.
+///
+/// To keep the transfer small, `default` is left out when it equals `name`,
+/// and `original` when it equals `default`; the page fills them back in.
+Map<String, Object?> organizerChannelBatch(
   OrganizerData d, {
-  required String category,
-  required String query,
   required int offset,
   required int limit,
 }) {
-  Iterable<Channel> list = d.channels;
-  if (category == 'Favorites') {
-    final favs = d.profile.favoriteChannelIds.toSet();
-    list = list.where((c) => favs.contains(c.id));
-  } else if (category.isNotEmpty) {
-    list = list.where((c) => c.categories.contains(category));
-  }
-  var out = list.toList();
-  if (d.sort == 'az' && d.custom.order.isEmpty) {
-    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  }
-  out = applyChannelOrder(out, d.custom.order);
-  final q = query.toLowerCase();
-  if (q.isNotEmpty) {
-    out = [
-      for (final c in out)
-        if (c.name.toLowerCase().contains(q) ||
-            d.tidy(c.name).toLowerCase().contains(q) ||
-            (d.custom.names[c.id]?.toLowerCase().contains(q) ?? false))
-          c,
-    ];
-  }
-  final page = out.skip(offset).take(limit);
+  final favs = d.profile.favoriteChannelIds.toSet();
+  final slice = d.channels.skip(offset).take(limit);
   return {
-    'total': out.length,
+    'total': d.channels.length,
     'channels': [
-      for (final c in page)
-        {
-          'id': c.id,
-          'name': d.custom.names[c.id] ?? d.tidy(c.name),
-          'default': d.tidy(c.name),
-          'original': c.name,
-          'hidden': d.custom.hidden.contains(c.id),
-        },
+      for (final c in slice)
+        () {
+          final tidy = d.tidy(c.name);
+          final shown = d.custom.names[c.id] ?? tidy;
+          return <String, Object?>{
+            'id': c.id,
+            'name': shown,
+            if (tidy != shown) 'default': tidy,
+            if (c.name != tidy) 'original': c.name,
+            if (d.custom.hidden.contains(c.id)) 'hidden': true,
+            if (favs.contains(c.id)) 'fav': true,
+            'cats': c.categories,
+          };
+        }(),
     ],
   };
 }
@@ -290,13 +278,10 @@ class AppOrganizerBackend implements OrganizerBackend {
 
   @override
   Future<Map<String, Object?>> channels({
-    required String category,
-    required String query,
     required int offset,
     required int limit,
   }) async =>
-      organizerChannelPage(await _data(),
-          category: category, query: query, offset: offset, limit: limit);
+      organizerChannelBatch(await _data(), offset: offset, limit: limit);
 
   @override
   Future<OrganizerSaveResult> save(

@@ -43,6 +43,9 @@ li.row.hid{opacity:.5}li.row.drag{outline:2px solid var(--a);background:#1d2140}
 .banner{position:sticky;top:0;z-index:20;padding:12px 16px;font-weight:600;text-align:center}
 .banner.bad{background:#7a1f2b}.banner.warn{background:#7a5a1f}
 .ok{color:#7be0a0}.hide{display:none}
+.toast{position:fixed;left:12px;right:12px;bottom:76px;max-width:520px;margin:0 auto;background:#1b2038;border:1px solid var(--a);border-radius:14px;padding:12px 14px;font-size:14px;z-index:15;box-shadow:0 6px 24px #0008}
+.toast b{display:block;font-size:15px;margin-bottom:2px}.toast small{display:block;color:var(--mut);margin-top:4px}
+.toast .pb{height:4px;background:#2a2e45;border-radius:2px;margin-top:8px;overflow:hidden}.toast .pb i{display:block;height:100%;width:0;background:var(--a);transition:width .2s}
 </style></head><body>
 <div id="banner" class="banner hide"></div>
 <header><h1>Organise your channels</h1>
@@ -51,6 +54,7 @@ li.row.hid{opacity:.5}li.row.drag{outline:2px solid var(--a);background:#1d2140}
 <nav id="tabs"></nav>
 <section id="view"></section>
 </main>
+<div class="toast" id="toast"><b>Loading your data from the TV, please wait…</b><span id="tmsg">Starting…</span><div class="pb"><i id="tbar"></i></div><small>Reminder while you wait: none of this data ever leaves your home network.</small></div>
 <div class="bar"><div class="st" id="status">Loading…</div><button class="btn" id="discard" disabled>Discard</button><button class="btn pri" id="save" disabled>Save to TV</button></div>
 <script>
 "use strict";
@@ -64,18 +68,21 @@ function api(method,path,body){
  return fetch(path,o).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok,status:r.status,j:j}})})
 }
 function banner(kind,text){var b=$("banner");b.className="banner "+kind;b.textContent=text}
-function endSession(text){ended=true;banner("bad",text||"Session ended. Scan the code on your TV again.");$("save").disabled=true;document.body.classList.add("ended")}
+function endSession(text){ended=true;if(typeof toast==="function")toast(false);banner("bad",text||"Session ended. Scan the code on your TV again.");$("save").disabled=true;document.body.classList.add("ended")}
 var rev="",ov=null,tab="playlists";
 // ---- draft state -------------------------------------------------------
 var orig={},cur={};   // playlists:[ids]; cats:[{name,label,hidden}]
-var chan={cat:"",q:"",items:[],total:0,loaded:false,origHidden:{},origName:{},hide:{},names:{},arranged:{}};
+// Every channel, loaded once in the background and kept. Switching lists and
+// searching work on this copy, so the TV is never asked again.
+var shown=500;var ch={all:[],byId:{},total:0,loading:false,done:false,order:[],sort:"provider"};
+var chan={cat:"",q:"",hide:{},names:{},arranged:new Map()};
 function clone(x){return JSON.parse(JSON.stringify(x))}
 function changes(){
  var n=0;
  if(JSON.stringify(cur.playlists)!==JSON.stringify(orig.playlists))n++;
  cur.cats.forEach(function(c,i){var o=orig.cats[i];if(!o||o.name!==c.name)n++;});
  cur.cats.forEach(function(c){var o=orig.catMap[c.name];if(o.label!==c.label||o.hidden!==c.hidden)n++});
- n+=Object.keys(chan.hide).length+Object.keys(chan.names).length+Object.keys(chan.arranged).length;
+ n+=Object.keys(chan.hide).length+Object.keys(chan.names).length+chan.arranged.size;
  return n}
 var saved=false;
 function refreshBar(){var n=changes();if(n)saved=false;var st=$("status");st.className=saved&&!n?"st ok":"st";st.textContent=ended?"Session ended":(n?n+" unsaved change"+(n>1?"s":""):(saved?"Saved to your TV ✓":"No changes yet"));
@@ -96,7 +103,7 @@ function mover(list,id,d){var i=list.indexOf(id),j=Math.max(0,Math.min(list.leng
 function ask(title,cur0){var v=prompt(title,cur0);return v===null?null:v.trim()}
 // ---- tabs --------------------------------------------------------------
 function drawTabs(){var t=$("tabs");t.textContent="";[["playlists","Playlists"],["categories","Categories"],["channels","Channels"]].forEach(function(p){
- t.appendChild(h("button",{class:tab===p[0]?"on":"",onclick:function(){tab=p[0];if(tab==="channels"&&!chan.started)loadChannels();else draw()}},[p[1]]))})}
+ t.appendChild(h("button",{class:tab===p[0]?"on":"",onclick:function(){tab=p[0];draw()}},[p[1]]))})}
 function draw(){drawTabs();var v=$("view");v.textContent="";({playlists:drawPlaylists,categories:drawCats,channels:drawChannels})[tab](v);refreshBar()}
 // ---- playlists ---------------------------------------------------------
 function drawPlaylists(v){
@@ -129,37 +136,55 @@ function drawCats(v){
  fill();
  makeSortable(ul,function(o){if(catQ){draw();return}var m={};cur.cats.forEach(function(c){m[c.name]=c});cur.cats=o.map(function(n){return m[n]});refreshBar()})}
 // ---- channels ----------------------------------------------------------
-function loadChannels(){
- chan.started=true;chan.loaded=false;chan.items=[];draw();
- var cat=chan.cat,q=chan.q;
- function more(off){return api("GET","/api/channels?category="+encodeURIComponent(cat)+"&q="+encodeURIComponent(q)+"&offset="+off+"&limit=500").then(function(r){
-  if(cat!==chan.cat||q!==chan.q)return;if(!r.ok)return;
-  r.j.channels.forEach(function(c){chan.items.push(c);if(!(c.id in chan.origHidden)){chan.origHidden[c.id]=c.hidden;chan.origName[c.id]=c.name}});
-  chan.total=r.j.total;if(chan.items.length<chan.total&&r.j.channels.length){draw();return more(off+500)}
-  chan.loaded=true;applyArranged();draw()})}
- more(0)}
-function applyArranged(){var a=chan.arranged[chan.cat];if(!a||chan.q)return;var m={};chan.items.forEach(function(c){m[c.id]=c});
- var out=[];a.forEach(function(id){if(m[id]){out.push(m[id]);delete m[id]}});chan.items.forEach(function(c){if(m[c.id])out.push(c)});chan.items=out}
+function toast(show,msg,frac){var t=$("toast");t.className=show?"toast":"toast hide";if(msg!=null)$("tmsg").textContent=msg;if(frac!=null)$("tbar").style.width=Math.round(frac*100)+"%"}
+function fill(c){c.default=c.default||c.name;c.original=c.original||c.default;c.hidden=!!c.hidden;c.fav=!!c.fav;return c}
+function loadAll(){
+ if(ch.loading||ch.done)return;ch.loading=true;toast(true,"Loading channels…",0);
+ (function more(off){return api("GET","/api/channels?offset="+off+"&limit=1000").then(function(r){
+  if(!r.ok){ch.loading=false;toast(true,"Could not load the channels. Check your TV.");return}
+  r.j.channels.forEach(function(c){ch.all.push(fill(c));ch.byId[c.id]=c});ch.total=r.j.total;
+  toast(true,ch.all.length.toLocaleString()+" of "+ch.total.toLocaleString()+" channels",ch.total?ch.all.length/ch.total:1);
+  if(tab==="channels"&&ch.all.length<ch.total)draw();
+  if(ch.all.length<ch.total&&r.j.channels.length)return more(off+1000);
+  ch.done=true;ch.loading=false;toast(false);if(tab==="channels")draw()})})(0)}
+// Same rules as the app: arranged channels first, in order; the rest follow.
+function applyOrder(list,order){if(!order.length)return list;var rank={};order.forEach(function(id,i){rank[id]=i});
+ var a=[],r=[];list.forEach(function(c){(c.id in rank?a:r).push(c)});a.sort(function(x,y){return rank[x.id]-rank[y.id]});return a.concat(r)}
+function arrangeInto(order,arranged){var want={};arranged.forEach(function(i){want[i]=1});var slots=[];order.forEach(function(id,i){if(want[id])slots.push(i)});
+ var next=order.slice(),used=0;slots.forEach(function(sl){next[sl]=arranged[used++]});for(;used<arranged.length;used++)next.push(arranged[used]);
+ var seen={};return next.filter(function(id){if(seen[id])return false;seen[id]=1;return true})}
+function draftOrder(){var o=ch.order.slice();chan.arranged.forEach(function(ids){o=arrangeInto(o,ids)});return o}
+function viewItems(){
+ var cat=chan.cat,q=chan.q.toLowerCase(),list=ch.all;
+ if(cat==="Favorites")list=list.filter(function(c){return c.fav});else if(cat)list=list.filter(function(c){return c.cats.indexOf(cat)>=0});
+ var order=draftOrder();
+ if(ch.sort==="az"&&!order.length)list=list.slice().sort(function(a,b){return a.default.toLowerCase()<b.default.toLowerCase()?-1:1});
+ list=applyOrder(list,order);
+ if(q)list=list.filter(function(c){var n=((c.id in chan.names&&chan.names[c.id]!=="")?chan.names[c.id]:c.name).toLowerCase();return n.indexOf(q)>=0||c.default.toLowerCase().indexOf(q)>=0||c.original.toLowerCase().indexOf(q)>=0});
+ return list}
 function drawChannels(v){
  var sel=h("select",{"aria-label":"List"},[h("option",{value:""},["All channels"]),h("option",{value:"Favorites"},["Favorites"])]);
  cur.cats.forEach(function(c){var o=h("option",{value:c.name},[c.label]);if(c.name===chan.cat)o.selected=true;sel.appendChild(o)});
  if(chan.cat==="Favorites")sel.selectedIndex=1;
- sel.addEventListener("change",function(){chan.cat=sel.value;loadChannels()});
+ sel.addEventListener("change",function(){chan.cat=sel.value;shown=500;draw()});
  v.appendChild(sel);
  var s=h("input",{type:"search",placeholder:"Search these channels",value:chan.q,style:"margin-top:8px","aria-label":"Search channels"});
- var t;s.addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){chan.q=s.value.trim();loadChannels()},350)});v.appendChild(s);
- v.appendChild(h("p",{class:"hint"},[chan.q?"Clear the search to move channels. You can still rename and hide.":"Drag to reorder. Tap a name to rename it. The eye hides or shows a channel."]));
- if(!chan.loaded){v.appendChild(h("p",{class:"hint"},["Loading "+chan.items.length+(chan.total?" of "+chan.total:"")+"…"]));if(!chan.items.length)return}
+ var t;s.addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){chan.q=s.value.trim();shown=500;draw();var i=document.querySelector("input[type=search]");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)});v.appendChild(s);
+ if(!ch.done){v.appendChild(h("p",{class:"hint"},["Still loading your channels from the TV ("+ch.all.length.toLocaleString()+(ch.total?" of "+ch.total.toLocaleString():"")+"). You can keep using the other tabs."]));if(!ch.all.length)return}
+ var items=viewItems();
+ v.appendChild(h("p",{class:"hint"},[(chan.q?"Clear the search to move channels. You can still rename and hide.":"Drag to reorder. Tap a name to rename it. The eye hides or shows a channel.")+" "+items.length.toLocaleString()+" channel"+(items.length===1?"":"s")+"."]));
  var ul=h("ul");v.appendChild(ul);
- chan.items.forEach(function(c,i){
+ var total=items.length,more=total>shown;if(more)items=items.slice(0,shown);
+ items.forEach(function(c,i){
   var hidden=(c.id in chan.hide)?chan.hide[c.id]:c.hidden,name=(c.id in chan.names)?(chan.names[c.id]===""?c.default:chan.names[c.id]):c.name;
   var nm=h("div",{class:"nm",onclick:function(){var r=ask("Name for this channel (empty = back to the usual name)",name);if(r===null)return;
     if(r==="")chan.names[c.id]="";else if(r===c.name)delete chan.names[c.id];else chan.names[c.id]=r;draw()}},[name]);
   if(name!==c.original)nm.appendChild(h("small",{},[c.original]));
   ul.appendChild(h("li",{class:"row"+(hidden?" hid":""),"data-id":c.id},[
    h("div",{class:"grip"+(chan.q?" hide":"")},["≡"]),h("div",{class:"num"},[String(i+1)]),nm,
-   h("button",{class:"ic","aria-label":hidden?"Show":"Hide",onclick:function(){chan.hide[c.id]=!hidden;if(chan.hide[c.id]===chan.origHidden[c.id])delete chan.hide[c.id];draw()}},[hidden?"🙈":"👁"])]))});
- if(!chan.q)makeSortable(ul,function(o){var m={};chan.items.forEach(function(c){m[c.id]=c});chan.items=o.map(function(id){return m[id]});chan.arranged[chan.cat]=o;draw()})}
+   h("button",{class:"ic","aria-label":hidden?"Show":"Hide",onclick:function(){chan.hide[c.id]=!hidden;if(chan.hide[c.id]===c.hidden)delete chan.hide[c.id];draw()}},[hidden?"🙈":"👁"])]))});
+ if(more)v.appendChild(h("button",{class:"btn",style:"width:100%;margin-top:8px",onclick:function(){shown+=500;draw()}},["Show more ("+(total-shown).toLocaleString()+" left)"]));
+ if(!chan.q)makeSortable(ul,function(o){chan.arranged.set(chan.cat,o);draw()})}
 // ---- save --------------------------------------------------------------
 function buildDraft(){
  var d={},changed=false;
@@ -170,29 +195,37 @@ function buildDraft(){
  var hide=[],unhide=[],rename={};
  Object.keys(chan.hide).forEach(function(id){(chan.hide[id]?hide:unhide).push(id)});
  Object.keys(chan.names).forEach(function(id){rename[id]=chan.names[id]});
- var arrange=Object.keys(chan.arranged).map(function(k){return chan.arranged[k]});
+ var arrange=Array.from(chan.arranged.values());
  if(hide.length||unhide.length||Object.keys(rename).length||arrange.length){d.channels={hide:hide,unhide:unhide,rename:rename,arrange:arrange};if(arrange.length)d.sort="custom"}
  return d}
-function reload(){return api("GET","/api/overview").then(function(r){if(!r.ok){endSession();return}
+function resetDraft(){chan.hide={};chan.names={};chan.arranged=new Map()}
+// keep=true: the channels already loaded stay; only the small overview is fetched.
+function reload(keep){return api("GET","/api/overview").then(function(r){if(!r.ok){endSession();return}
  ov=r.j;rev=ov.revision;orig={playlists:ov.playlists.map(function(p){return p.id}),cats:ov.categories.map(function(c){return{name:c.name,label:c.label,def:c.default,hidden:c.hidden}}),catMap:{}};
  orig.cats.forEach(function(c){orig.catMap[c.name]=c});cur={playlists:orig.playlists.slice(),cats:clone(orig.cats)};
- chan={cat:chan.cat,q:chan.q,items:[],total:0,loaded:false,origHidden:{},origName:{},hide:{},names:{},arranged:{}};
- if(tab==="channels")loadChannels();else draw()})}
+ ch.order=(ov.order||[]).slice();ch.sort=ov.sort;resetDraft();
+ if(!keep){ch.all=[];ch.byId={};ch.total=0;ch.done=false;ch.loading=false}
+ draw();loadAll()})}
+// What Save changed, applied to the copy we already hold (no reload of channels).
+function applyLocally(){
+ Object.keys(chan.hide).forEach(function(id){var c=ch.byId[id];if(c)c.hidden=chan.hide[id]});
+ Object.keys(chan.names).forEach(function(id){var c=ch.byId[id];if(c)c.name=chan.names[id]===""?c.default:chan.names[id]});
+ ch.order=draftOrder();if(chan.arranged.size)ch.sort="custom"}
 $("save").onclick=function(){
  if(ended)return;$("save").disabled=true;$("status").textContent="Saving…";
  api("POST","/api/save",{base:rev,draft:buildDraft()}).then(function(r){
   if(r.status===409&&r.j.error==="changed"){banner("warn","Your TV's settings changed since this page opened. Press Reload to continue (unsaved edits will be lost).");
-   var b=h("button",{class:"btn",style:"margin-left:10px",onclick:function(){banner("hide","");$("banner").className="banner hide";reload()}},["Reload"]);$("banner").appendChild(b);refreshBar();return}
+   var b=h("button",{class:"btn",style:"margin-left:10px",onclick:function(){banner("hide","");$("banner").className="banner hide";reload(false)}},["Reload"]);$("banner").appendChild(b);refreshBar();return}
   if(r.status===409){endSession("Another phone took over. Scan the code again to edit from this one.");return}
   if(!r.ok){banner("bad","That did not save. Check your TV and try again.");refreshBar();return}
-  banner("hide","");$("banner").className="banner hide";saved=true;return reload()
+  banner("hide","");$("banner").className="banner hide";applyLocally();saved=true;return reload(true)
  }).catch(function(){endSession()})};
-$("discard").onclick=function(){if(ended)return;if(confirm("Throw away your unsaved changes?"))reload()};
+$("discard").onclick=function(){if(ended)return;if(confirm("Throw away your unsaved changes?"))reload(true)};
 // Leaving with unsaved edits asks first.
 addEventListener("beforeunload",function(e){if(!ended&&changes()){e.preventDefault();e.returnValue=""}});
 // Heartbeat: if the TV stops answering, say so but keep what is on screen.
 setInterval(function(){if(ended)return;api("GET","/api/ping").then(function(r){
  if(r.status===409)endSession("Another phone took over. Scan the code again to edit from this one.");else if(r.status===410)endSession()}).catch(function(){endSession()})},3000);
 // Start.
-api("POST","/api/hello").then(function(r){if(!r.ok){endSession();return}S=r.j.session;return reload()}).catch(function(){endSession()});
+api("POST","/api/hello").then(function(r){if(!r.ok){endSession();return}S=r.j.session;return reload(false)}).catch(function(){endSession()});
 </script></body></html>''';

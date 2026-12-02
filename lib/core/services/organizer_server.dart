@@ -31,11 +31,10 @@ abstract class OrganizerBackend {
   /// arrangement does.
   Future<Map<String, Object?>> overview();
 
-  /// One page of channels for a category (`''` = all), optionally filtered by
-  /// [query]. Each has `id`, `name` (shown), `original` and `hidden`.
+  /// One batch of every channel, in the provider's order. The page loads them
+  /// all once and does its filtering and sorting itself, so changing category
+  /// never asks the TV again.
   Future<Map<String, Object?>> channels({
-    required String category,
-    required String query,
     required int offset,
     required int limit,
   });
@@ -242,10 +241,8 @@ class OrganizerServer {
             req,
             200,
             await _backend.channels(
-              category: q['category'] ?? '',
-              query: (q['q'] ?? '').trim(),
               offset: (int.tryParse(q['offset'] ?? '') ?? 0).clamp(0, 1 << 30),
-              limit: (int.tryParse(q['limit'] ?? '') ?? 100).clamp(1, 500),
+              limit: (int.tryParse(q['limit'] ?? '') ?? 500).clamp(1, 2000),
             ));
       case ('POST', '/api/save'):
         await _save(req);

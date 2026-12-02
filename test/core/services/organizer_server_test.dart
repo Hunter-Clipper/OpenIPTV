@@ -11,6 +11,7 @@ class _Backend implements OrganizerBackend {
   String? savedBase;
   bool conflict = false;
   int? lastLimit;
+  int? lastOffset;
 
   @override
   Future<Map<String, Object?>> overview() async =>
@@ -18,12 +19,11 @@ class _Backend implements OrganizerBackend {
 
   @override
   Future<Map<String, Object?>> channels({
-    required String category,
-    required String query,
     required int offset,
     required int limit,
   }) async {
     lastLimit = limit;
+    lastOffset = offset;
     return {'channels': <Object?>[], 'total': 0};
   }
 
@@ -196,14 +196,15 @@ void main() {
     expect(junk.$1, 400);
   });
 
-  test('channel pages are capped', () async {
+  test('channel batches are capped and paged', () async {
     final b = _Backend();
     final s = await _start(b);
     addTearDown(s.stop);
     final session = await _hello(s);
-    await _api(s, 'GET', '/api/channels?category=A&limit=99999',
+    await _api(s, 'GET', '/api/channels?offset=1000&limit=99999',
         session: session);
-    expect(b.lastLimit, 500);
+    expect(b.lastLimit, 2000);
+    expect(b.lastOffset, 1000);
   });
 
   test('a non-LAN address is refused', () async {

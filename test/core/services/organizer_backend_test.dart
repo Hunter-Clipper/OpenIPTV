@@ -82,8 +82,7 @@ void main() {
       expect((cats[0] as Map)['label'], 'NEWS');
       expect((cats[0] as Map)['default'], 'NEWS');
       expect((cats[1] as Map)['label'], 'My Sport');
-      final page = organizerChannelPage(d,
-          category: '', query: '', offset: 0, limit: 10);
+      final page = organizerChannelBatch(d, offset: 0, limit: 10);
       final names = (page['channels'] as List).map((c) => (c as Map)['name']);
       expect(names, ['Mine', 'CHAN B']);
     });
@@ -109,46 +108,46 @@ void main() {
     });
   });
 
-  group('channel pages', () {
-    test('pages, totals and custom names', () {
-      final p = organizerChannelPage(
-          data(custom: const ChannelCustom(names: {'a': 'Alpha'})),
-          category: 'News',
-          query: '',
-          offset: 0,
-          limit: 1);
-      expect(p['total'], 2);
-      final first = (p['channels'] as List).single as Map;
-      expect(first['name'], 'Alpha');
-      expect(first['original'], 'Chan a');
-    });
-
-    test('hidden channels are included and marked', () {
-      final p = organizerChannelPage(
-          data(custom: const ChannelCustom(hidden: {'b'})),
-          category: 'News',
-          query: '',
+  group('channel batches', () {
+    test('every channel, in the provider order, with its categories', () {
+      final p = organizerChannelBatch(
+          data(custom: const ChannelCustom(order: ['d', 'a'])),
           offset: 0,
           limit: 10);
-      expect((p['channels'] as List).map((c) => (c as Map)['hidden']),
-          [false, true]);
+      expect(p['total'], 4);
+      final list = (p['channels'] as List).cast<Map>();
+      // The saved order is sent separately; here it is still provider order.
+      expect(list.map((c) => c['id']), ['a', 'b', 'c', 'd']);
+      expect(list[0]['cats'], ['News']);
     });
 
-    test('shows the arranged order and searches by name', () {
-      final d = data(custom: const ChannelCustom(order: ['b', 'a']));
-      final p = organizerChannelPage(d,
-          category: '', query: '', offset: 0, limit: 10);
-      expect((p['channels'] as List).map((c) => (c as Map)['id']),
-          ['b', 'a', 'c', 'd']);
-      final s = organizerChannelPage(d,
-          category: '', query: 'chan c', offset: 0, limit: 10);
-      expect(s['total'], 1);
+    test('batches page through the list', () {
+      final p = organizerChannelBatch(data(), offset: 2, limit: 1);
+      expect(((p['channels'] as List).single as Map)['id'], 'c');
+      expect(p['total'], 4);
     });
 
-    test('Favorites', () {
-      final p = organizerChannelPage(data(p: profile(favs: ['d'])),
-          category: 'Favorites', query: '', offset: 0, limit: 10);
-      expect(p['total'], 1);
+    test('hidden, favourite and renamed channels are marked; the rest is lean',
+        () {
+      final d = data(
+          p: profile(favs: ['b']),
+          custom: const ChannelCustom(hidden: {'a'}, names: {'c': 'Mine'}));
+      final list = (organizerChannelBatch(d, offset: 0, limit: 10)['channels']
+              as List)
+          .cast<Map>();
+      expect(list[0]['hidden'], true);
+      expect(list[1]['fav'], true);
+      expect(list[1].containsKey('hidden'), isFalse);
+      expect(list[1].containsKey('default'), isFalse);
+      expect(list[1].containsKey('original'), isFalse);
+      expect(list[2]['name'], 'Mine');
+      expect(list[2]['default'], 'Chan c');
+    });
+
+    test('the overview carries the saved order', () {
+      final o = organizerOverview(
+          data(custom: const ChannelCustom(order: ['b', 'a'])));
+      expect(o['order'], ['b', 'a']);
     });
   });
 
