@@ -577,7 +577,7 @@ class _SetupWizardScreenState extends ConsumerState<SetupWizardScreen>
               _goToPage(4);
             },
             onPhoneSelected:
-                PlatformHelper.isTV(context) ? _enterFromPhone : null,
+                PlatformHelper.isTV(context) && !kIsWeb ? _enterFromPhone : null,
             onFileSelected: () {
               setState(() {
                 _playlistType = SourceType.m3u;
