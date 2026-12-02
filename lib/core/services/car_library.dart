@@ -1,6 +1,10 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:open_iptv/core/models/channel.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
+import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/core/models/episode.dart';
 import 'package:open_iptv/core/models/movie.dart';
 import 'package:open_iptv/core/models/profile.dart';
@@ -8,6 +12,8 @@ import 'package:open_iptv/core/models/series.dart';
 import 'package:open_iptv/core/services/parental_service.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/l10n/app_languages.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
 
 /// Something playable picked in the car: what to open and how.
@@ -83,6 +89,17 @@ class CarLibrary {
     AndroidContentStyle.playableHintKey: AndroidContentStyle.listItemHintValue,
   };
 
+  /// The browse tree has no BuildContext (Android Auto can start the app
+  /// without its screen), so the labels follow the saved app language, or
+  /// the system's when it is on automatic.
+  Future<AppLocalizations> _l10n() async {
+    final pref = (await loadPrefs()).language;
+    final locale = localeForPref(pref) ??
+        basicLocaleListResolution(
+            PlatformDispatcher.instance.locales, AppLocalizations.supportedLocales);
+    return lookupAppLocalizations(locale);
+  }
+
   Future<_Ctx?> _ctx() async {
     final profile = await loadProfile();
     if (profile == null) return null;
@@ -93,11 +110,12 @@ class CarLibrary {
   /// hasn't been set up on the phone yet.
   Future<List<MediaItem>> children(String parentId) async {
     final c = await _ctx();
+    final l10n = await _l10n();
     if (c == null) {
-      return const [
+      return [
         MediaItem(
           id: 'setup',
-          title: 'Open OpenIPTV on your phone to get started',
+          title: l10n.carLibrarySetup,
           playable: false,
         ),
       ];
@@ -106,21 +124,21 @@ class CarLibrary {
     switch (parts.first) {
       case AudioService.browsableRootId:
         return [
-          _folder(live, 'Live TV'),
-          _folder(movies, 'Movies'),
-          _folder(series, 'Series'),
+          _folder(live, l10n.carLibraryLiveTv),
+          _folder(movies, l10n.carLibraryMovies),
+          _folder(series, l10n.carLibrarySeries),
         ];
       case live:
         return [
-          _folder('live/fav', 'Favorites'),
-          _folder('live/recent', 'Recently Watched'),
+          _folder('live/fav', l10n.carLibraryFavorites),
+          _folder('live/recent', l10n.carLibraryRecentlyWatched),
           for (final cat in await _channelCategories(c))
             _folder('live/cat|$cat', c.name(cat)),
         ];
       case 'live/fav':
         final fav = c.profile.favoriteChannelIds.toSet();
-        return _channelItems(c, (await _channels(c))
-            .where((ch) => fav.contains(ch.id)));
+        return _channelItems(c, _inUserOrder(c, (await _channels(c))
+            .where((ch) => fav.contains(ch.id))));
       case 'live/recent':
         final recent = await db
             .watchRecentChannels(c.profile.id, sourceId: c.sourceId)
@@ -128,12 +146,12 @@ class CarLibrary {
         return _channelItems(c, recent.where((ch) => c.allowChannel(ch)));
       case 'live/cat':
         final cat = parts.sublist(1).join('|');
-        return _channelItems(c, (await _channels(c))
-            .where((ch) => ch.categories.contains(cat)));
+        return _channelItems(c, _inUserOrder(c, (await _channels(c))
+            .where((ch) => ch.categories.contains(cat))));
       case movies:
         return [
-          _folder('mov/cw', 'Continue Watching'),
-          _folder('mov/fav', 'Favorites'),
+          _folder('mov/cw', l10n.carLibraryContinueWatching),
+          _folder('mov/fav', l10n.carLibraryFavorites),
           for (final g in _genres(c, (await _movies(c)).map((m) => m.genre)))
             _folder('mov/genre|$g', c.name(g)),
         ];
@@ -152,8 +170,8 @@ class CarLibrary {
             (m) => splitGenres(m.genre).any((x) => x.toLowerCase() == g)));
       case series:
         return [
-          _folder('ser/cw', 'Continue Watching'),
-          _folder('ser/fav', 'Favorites'),
+          _folder('ser/cw', l10n.carLibraryContinueWatching),
+          _folder('ser/fav', l10n.carLibraryFavorites),
           for (final g in _genres(c, (await _series(c)).map((s) => s.genre)))
             _folder('ser/genre|$g', c.name(g)),
         ];
@@ -218,7 +236,7 @@ class CarLibrary {
         if (ch == null || !c.allowChannel(ch)) return null;
         return CarPlayable(
           mediaId: mediaId,
-          title: c.name(ch.name),
+          title: c.channelName(ch),
           subtitle: await nowOn?.call(ch.id),
           streamUrl: ch.streamUrl,
           kind: 'channel',
@@ -271,17 +289,22 @@ class CarLibrary {
     return all.where(c.allowChannel).toList();
   }
 
-  Future<List<String>> _channelCategories(_Ctx c) async {
-    final seen = <String>{};
-    final cats = <String>[];
-    for (final ch in await _channels(c)) {
-      for (final cat in ch.categories) {
-        if (c.allowCategory(cat) && seen.add(cat)) cats.add(cat);
-      }
-    }
-    if (c.prefs.contentSort == 'az') cats.sort();
-    return cats;
-  }
+  /// Live TV's categories in the order the phone shows them: the profile's
+  /// own arrangement first, then A-Z or the provider's order.
+  Future<List<String>> _channelCategories(_Ctx c) async => liveCategories(
+        await _channels(c),
+        hidden: c._hidden,
+        isKid: c.profile.isKidsProfile,
+        az: c.prefs.contentSort == 'az',
+        order: c.profile.categoryOrder,
+        skip: (cat) => !c.allowCategory(cat),
+      );
+
+  /// [channels] in "My order" when that is the chosen sort, else untouched.
+  List<Channel> _inUserOrder(_Ctx c, Iterable<Channel> channels) =>
+      c.prefs.contentSort == 'custom'
+          ? applyChannelOrder(channels.toList(), c._custom.order)
+          : channels.toList();
 
   Future<List<Movie>> _movies(_Ctx c) async =>
       (await db.getAllMovies(profileId: c.profile.id))
@@ -311,7 +334,7 @@ class CarLibrary {
         for (final ch in channels.take(maxItems))
           MediaItem(
             id: 'ch|${ch.id}',
-            title: c.name(ch.name),
+            title: c.channelName(ch),
             artUri: _uri(ch.logoUrl),
             playable: true,
             extras: _list,
@@ -367,6 +390,14 @@ class _Ctx {
 
   late final Set<String> _hidden = profile.hiddenCategories.toSet();
 
+  // This profile's hidden channels and channel names (Live TV tweaks).
+  late final ChannelCustom _custom =
+      parseChannelCustom(prefs.channelCustomJson)[profile.id] ??
+          ChannelCustom.empty;
+
+  /// A channel's display name: the profile's own name for it, else tidied.
+  String channelName(Channel ch) => _custom.names[ch.id] ?? name(ch.name);
+
   bool inSource(String id) => sourceId == null || id == sourceId;
 
   /// Tidied for display, per the user's "Clean Up Names" setting.
@@ -379,7 +410,9 @@ class _Ctx {
       !(profile.isKidsProfile && isAdultCategory(name));
 
   bool allowChannel(Channel ch) =>
-      inSource(ch.sourceId) && ch.categories.every(allowCategory);
+      inSource(ch.sourceId) &&
+      !_custom.hidden.contains(ch.id) &&
+      ch.categories.every(allowCategory);
 
   bool allowGenre(String? genre) => splitGenres(genre).every(allowCategory);
 }

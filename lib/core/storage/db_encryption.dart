@@ -6,8 +6,6 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:sqlcipher_flutter_libs/sqlcipher_flutter_libs.dart';
-import 'package:sqlite3/open.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// On-device encryption of the app database (playlist logins, and the
@@ -50,6 +48,19 @@ class DbKeyStore {
 
   Future<void> delete() => _storage.delete(key: _keyName);
 
+  static const _lostKeyName = 'otv_db_key_v1_lost';
+
+  /// Remembers the key that belonged to a database that was just set aside
+  /// (the `.lost` files), so those files can still be opened later. Only the
+  /// latest set aside database is kept, like the files themselves.
+  Future<void> archiveLost(String key) =>
+      _storage.write(key: _lostKeyName, value: key);
+
+  Future<String?> readLost() async {
+    final key = await _storage.read(key: _lostKeyName);
+    return key != null && isValidKey(key) ? key : null;
+  }
+
   static String newKey() {
     final rnd = Random.secure();
     final bytes = List<int>.generate(32, (_) => rnd.nextInt(256));
@@ -80,8 +91,28 @@ bool isPlaintextSqlite(File file) {
 final _sqliteMagic =
     Uint8List.fromList('SQLite format 3\u0000'.codeUnits);
 
-void useSqlCipher() {
-  open.overrideFor(OperatingSystem.android, openCipherOnAndroid);
+/// True when the bundled SQLite is really SQLCipher. A build that ships plain
+/// SQLite ignores `PRAGMA key`, so every encrypted database looks "not a
+/// database" and would be mistaken for one with a lost key.
+bool sqlCipherAvailable() {
+  final db = sqlite3.openInMemory();
+  try {
+    final rows = db.select('PRAGMA cipher_version;');
+    return rows.isNotEmpty && '${rows.first.values.first}'.isNotEmpty;
+  } finally {
+    db.dispose();
+  }
+}
+
+/// Thrown instead of touching the database when this build has no SQLCipher:
+/// that is a packaging mistake, never a reason to reset anyone's data.
+class SqlCipherMissingException implements Exception {
+  const SqlCipherMissingException();
+
+  @override
+  String toString() =>
+      'SqlCipherMissingException: this build has no SQLCipher; the database '
+      'was left untouched';
 }
 
 /// Thrown to background isolates while the database hasn't been converted
@@ -110,8 +141,9 @@ enum DbOpenState {
 /// pass false: they never convert, and never touch an unconverted file
 /// ([DatabaseNotReadyException]).
 /// The old database files keep this suffix when a reset sets them aside
-/// (only the latest set is kept). Nothing reads them yet; they exist so a
-/// reset never destroys data outright (#51).
+/// (only the latest set is kept) together with the key that opens them
+/// ([DbKeyStore.archiveLost]). Nothing reads them yet; they exist so a reset
+/// never destroys data outright (#51).
 const lostSuffix = '.lost';
 
 Future<(QueryExecutor, DbOpenState)> openEncryptedDatabase(
@@ -119,13 +151,18 @@ Future<(QueryExecutor, DbOpenState)> openEncryptedDatabase(
   required DbKeyStore keys,
   required void Function(Database db) setup,
   bool migrate = true,
-  // Tests swap these: whether a key opens the file, and the retry pause.
+  // Tests swap these: whether a key opens the file, the retry pause, and
+  // whether the bundled SQLite is SQLCipher.
   Future<bool> Function(String path, String key)? keyOpensCallback,
   Duration retryDelay = const Duration(milliseconds: 300),
+  bool Function()? cipherAvailable,
 }) async {
   final keyOpensFn = keyOpensCallback ?? (path, key) => Isolate.run(() => keyOpens(path, key));
-  useSqlCipher();
-  await applyWorkaroundToOpenSqlCipherOnOldAndroidVersions();
+  // Before anything is read, converted or set aside.
+  if (!(cipherAvailable ?? sqlCipherAvailable)()) {
+    debugPrint('[OTV-db] this build has no SQLCipher — leaving the database alone');
+    throw const SqlCipherMissingException();
+  }
 
   var state = DbOpenState.encrypted;
   if (isPlaintextSqlite(file)) {
@@ -160,6 +197,8 @@ Future<(QueryExecutor, DbOpenState)> openEncryptedDatabase(
           '${key == null ? 'unreadable' : 'does not match'} — setting the '
           'old database aside and starting fresh');
       setAside(file);
+      // Keep the old key (the files stay openable) before it is replaced.
+      if (key != null) await keys.archiveLost(key);
       await keys.delete();
       key = null;
       state = DbOpenState.reset;
@@ -173,7 +212,6 @@ Future<(QueryExecutor, DbOpenState)> openEncryptedDatabase(
   return (
     NativeDatabase.createInBackground(
       file,
-      isolateSetup: useSqlCipher,
       setup: (db) {
         db.execute('PRAGMA key = $sqlKey;');
         setup(db);
@@ -214,13 +252,11 @@ void setAside(File file) {
 }
 
 QueryExecutor _plain(File file, void Function(Database) setup) =>
-    NativeDatabase.createInBackground(file,
-        isolateSetup: useSqlCipher, setup: setup);
+    NativeDatabase.createInBackground(file, setup: setup);
 
 const _sqliteNotADb = 26;
 
 bool keyOpens(String path, String hexKey) {
-  useSqlCipher();
   final db = sqlite3.open(path);
   try {
     db.execute('PRAGMA key = ${_sqlKey(hexKey)};');
@@ -239,7 +275,6 @@ bool keyOpens(String path, String hexKey) {
 /// Rewrites the SQLCipher database at [path] as a plain SQLite database,
 /// replacing the original only once the copy is complete.
 void decryptInPlace(String path, String hexKey) {
-  useSqlCipher();
   final tmp = '$path.decrypting';
   for (final f in [File(tmp), File('$tmp-journal')]) {
     if (f.existsSync()) f.deleteSync();
@@ -270,7 +305,6 @@ void decryptInPlace(String path, String hexKey) {
 }
 /// [hexKey], replacing the original only once the copy is complete.
 void _encryptInPlace(String path, String hexKey) {
-  useSqlCipher();
   final tmp = '$path.encrypting';
   for (final f in [File(tmp), File('$tmp-journal')]) {
     if (f.existsSync()) f.deleteSync();

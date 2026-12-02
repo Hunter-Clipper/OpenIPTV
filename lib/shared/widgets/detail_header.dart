@@ -1,12 +1,14 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/core/services/image_cache_manager.dart';
 import 'package:open_iptv/shared/theme/app_theme.dart';
 import 'package:open_iptv/shared/widgets/poster_image.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/net_image.dart';
 
 /// Building blocks of the movie and series detail pages (Google TV style):
@@ -48,7 +50,10 @@ class DetailHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final size = MediaQuery.sizeOf(context);
     final topPad = MediaQuery.paddingOf(context).top;
-    final imageHeight = (size.width * 9 / 16).clamp(200.0, size.height * 0.45);
+    final imageHeight = (size.width * 9 / 16)
+        // A short window (landscape phone, split screen) would make the
+        // upper limit smaller than the lower one, which throws.
+        .clamp(200.0, math.max(200.0, size.height * 0.45));
     // The poster overlaps the backdrop's bottom edge by ~60%.
     final expanded = imageHeight + _posterWidth * 1.5 * 0.4 + 8;
     final bg = theme.scaffoldBackgroundColor;
@@ -276,7 +281,7 @@ class _RoundBackButton extends StatelessWidget {
         builder: (onTap) => IconButton(
           style: IconButton.styleFrom(backgroundColor: Colors.black38),
           icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
+          tooltip: AppLocalizations.of(context).commonBack,
           onPressed: onTap,
         ),
       ),
@@ -501,7 +506,9 @@ class _DetailSynopsisState extends State<DetailSynopsis> {
                           minimumSize: const Size(0, 36),
                         ),
                         onPressed: onTap,
-                        child: Text(_expanded ? 'Less' : 'More'),
+                        child: Text(_expanded
+                            ? AppLocalizations.of(context).detailLess
+                            : AppLocalizations.of(context).detailMore),
                       ),
                     ),
                 ],
@@ -509,12 +516,12 @@ class _DetailSynopsisState extends State<DetailSynopsis> {
             }),
           if (widget.cast != null) ...[
             const SizedBox(height: 10),
-            Text('Starring  ${widget.cast}',
+            Text(AppLocalizations.of(context).detailStarring(widget.cast!),
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: muted),
           ],
           if (widget.director != null) ...[
             const SizedBox(height: 4),
-            Text('Director  ${widget.director}',
+            Text(AppLocalizations.of(context).detailDirector(widget.director!),
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
           ],
         ],

@@ -1,5 +1,3 @@
-import 'dart:ffi';
-import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,15 +10,8 @@ import 'package:open_iptv/core/services/car_library.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqlite3/open.dart';
 
 void main() {
-  if (Platform.isLinux &&
-      File('/lib/x86_64-linux-gnu/libsqlite3.so.0').existsSync()) {
-    open.overrideFor(
-        OperatingSystem.linux, () => DynamicLibrary.open('libsqlite3.so.0'));
-  }
-
   late AppDatabase db;
   final now = DateTime(2026);
 
@@ -130,6 +121,33 @@ void main() {
         await library(profile(), prefs: {'active_source_id': 's1'});
     final news = await lib.children('live/cat|News');
     expect(news.map((i) => i.id), ['ch|news']);
+  });
+
+  test('categories follow the profile\'s own order', () async {
+    final base = profile();
+    final arranged = Profile(
+      id: base.id,
+      name: base.name,
+      avatarEmoji: base.avatarEmoji,
+      createdAt: now,
+      updatedAt: now,
+      categoryOrder: const ['Kids', 'News'],
+    );
+    final lib = await library(arranged);
+    final cats = (await lib.children('live')).map((i) => i.title).toList();
+    expect(cats.indexOf('Kids'), lessThan(cats.indexOf('News')));
+    expect(cats.indexOf('Kids'), lessThan(cats.indexOf('Adult')));
+  });
+
+  test('channels follow My order when it is the chosen sort', () async {
+    await db.upsertChannels([ch('news2', 'News 25', 'News')]);
+    const custom = '{"p1":{"order":["news2","news"]}}';
+    final mine = await library(profile(),
+        prefs: {'content_sort': 'custom', 'channel_custom': custom});
+    expect((await mine.children('live/cat|News')).map((i) => i.id),
+        ['ch|news2', 'ch|news', 'ch|other']);
+    final plain = await library(profile(), prefs: {'channel_custom': custom});
+    expect((await plain.children('live/cat|News')).first.id, 'ch|news');
   });
 
   test('favourites and clean names', () async {

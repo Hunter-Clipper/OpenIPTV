@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
@@ -300,6 +300,31 @@ class _TvFocusableState extends State<TvFocusable> {
 /// button has the same gap moving left past the (non-focusable) title text
 /// to that same Back button, and a content grid can have the equivalent gap
 /// moving left into a side nav rail.
+/// Moves focus in a direction, treating "a focus node is still being laid
+/// out" as "nowhere to go". Flutter's search reads every candidate's size, and
+/// one inside a page that is still sliding in (or just built) has none yet, so
+/// a D-pad press during a transition threw a StateError (TCL TV reports,
+/// 0.14.100). The next press, a moment later, works.
+bool focusInDirectionSafely(FocusNode? node, TraversalDirection direction) {
+  try {
+    return node?.focusInDirection(direction) ?? false;
+  } on StateError {
+    return false;
+  }
+}
+
+/// The app-wide D-pad action: Flutter's own, minus that crash.
+class SafeDirectionalFocusAction extends Action<DirectionalFocusIntent> {
+  @override
+  Object? invoke(DirectionalFocusIntent intent) =>
+      focusInDirectionSafely(primaryFocus, intent.direction);
+}
+
+/// The app's default actions (see [SafeDirectionalFocusAction]).
+final Map<Type, Action<Intent>> appActions = {
+  DirectionalFocusIntent: SafeDirectionalFocusAction(),
+};
+
 class EdgeAwareDirectionalFocusAction extends Action<DirectionalFocusIntent> {
   EdgeAwareDirectionalFocusAction({
     required this.directions,
@@ -311,7 +336,7 @@ class EdgeAwareDirectionalFocusAction extends Action<DirectionalFocusIntent> {
 
   @override
   Object? invoke(DirectionalFocusIntent intent) {
-    final moved = primaryFocus?.focusInDirection(intent.direction) ?? false;
+    final moved = focusInDirectionSafely(primaryFocus, intent.direction);
     if (!moved && directions.contains(intent.direction)) {
       onNoMove();
     }
@@ -716,7 +741,7 @@ class _TvTextFieldGateState extends State<TvTextFieldGate> {
               ?.maxLength,
       onChanged: tf.onChanged,
       onAction: () {
-        tf.onSubmitted?.call(controller.text);
+        tf.onSubmitted?.call(controller.text.trim());
         if (tf.textInputAction != TextInputAction.next) return;
         // The keyboard stays up on "Next" (native): carry on in the next
         // field, or put it away if the next stop isn't a field.
@@ -950,8 +975,11 @@ class _TvCaretState extends State<_TvCaret> {
       stack.visitChildren(find);
       final e = editable;
       if (e == null || !e.hasSize) return;
-      final local = e.getLocalRectForCaret(
-          TextPosition(offset: widget.controller.text.length));
+      final value = widget.controller.value;
+      final caret = value.selection.isValid
+          ? value.selection.extentOffset.clamp(0, value.text.length)
+          : value.text.length;
+      final local = e.getLocalRectForCaret(TextPosition(offset: caret));
       final topLeft = e.localToGlobal(local.topLeft, ancestor: stack);
       // Long text runs past the end of an unfocused field: keep the cursor
       // inside the box.
@@ -979,4 +1007,171 @@ class _TvCaretState extends State<_TvCaret> {
       ),
     ]);
   }
+}
+
+
+/// TV: keeps the focused row in the middle of the page while the remote moves
+/// through a long vertical list (the same centring the guide and the category
+/// list have). Wrap a settings page's list in it. Does nothing off TV, and
+/// only reacts to focus inside this list's own scrollable (dialogs, the app
+/// bar and other lists are left alone).
+class TvFollowFocus extends StatefulWidget {
+  const TvFollowFocus({
+    super.key,
+    required this.child,
+    this.alignment = 0.5,
+    this.focusFirst = false,
+  });
+
+  final Widget child;
+  final double alignment;
+
+  /// On TV, start with the first row focused (a pushed page that has no row
+  /// of its own to autofocus; otherwise the first Down press lands on the
+  /// back arrow).
+  final bool focusFirst;
+
+  @override
+  State<TvFollowFocus> createState() => _TvFollowFocusState();
+}
+
+class _TvFollowFocusState extends State<TvFollowFocus> {
+  final _scope = FocusNode(
+      debugLabel: 'TvFollowFocus', canRequestFocus: false, skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_follow);
+    if (widget.focusFirst) {
+      // After the list has built its first rows.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirst());
+      });
+    }
+  }
+
+  void _focusFirst() {
+    if (!mounted || !PlatformHelper.isTV(context)) return;
+    // Something inside already has focus (the person got there first).
+    if (_scope.hasFocus) return;
+    for (final n in _scope.descendants) {
+      if (n.canRequestFocus && !n.skipTraversal) {
+        n.requestFocus();
+        return;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_follow);
+    _scope.dispose();
+    super.dispose();
+  }
+
+  void _follow() {
+    if (!mounted || !PlatformHelper.isTV(context)) return;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null || !ctx.mounted) return;
+    // Only focus that lives inside this widget.
+    var inside = false;
+    final mine = context;
+    ctx.visitAncestorElements((e) {
+      if (identical(e, mine)) {
+        inside = true;
+        return false;
+      }
+      return true;
+    });
+    if (!inside) return;
+    final scrollable = Scrollable.maybeOf(ctx);
+    if (scrollable == null || scrollable.axisDirection != AxisDirection.down) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !ctx.mounted) return;
+      Scrollable.ensureVisible(ctx,
+          alignment: widget.alignment,
+          duration: motionDuration(const Duration(milliseconds: 200)),
+          curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        focusNode: _scope,
+        canRequestFocus: false,
+        skipTraversal: true,
+        child: widget.child,
+      );
+}
+
+
+/// TV, app wide: when the remote moves focus up onto a page's app bar (the
+/// back arrow and its buttons), the page's list scrolls back to the top, so
+/// the headings above the first row show instead of staying scrolled away.
+/// Fires once as focus arrives on the bar, only for that bar's own Scaffold,
+/// and leaves horizontal lists, dialogs and the nav rail alone. Put it once
+/// above the Navigator.
+class TvAppBarScroll extends StatefulWidget {
+  const TvAppBarScroll({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<TvAppBarScroll> createState() => _TvAppBarScrollState();
+}
+
+class _TvAppBarScrollState extends State<TvAppBarScroll> {
+  bool _onBar = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted || !PlatformHelper.isTV(context)) return;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    final onBar = ctx != null &&
+        ctx.mounted &&
+        ctx.findAncestorWidgetOfExactType<AppBar>() != null;
+    final arrived = onBar && !_onBar;
+    _onBar = onBar;
+    if (!arrived) return;
+    final scaffold = ctx.findAncestorStateOfType<ScaffoldState>();
+    if (scaffold == null) return;
+    // The page's own vertical list: the first (outermost) one in its body.
+    ScrollPosition? found;
+    void walk(Element e) {
+      if (found != null) return;
+      if (e is StatefulElement && e.state is ScrollableState) {
+        final st = e.state as ScrollableState;
+        if (st.axisDirection == AxisDirection.down ||
+            st.axisDirection == AxisDirection.up) {
+          found = st.position;
+          return;
+        }
+      }
+      e.visitChildren(walk);
+    }
+
+    (scaffold.context as Element).visitChildren(walk);
+    final position = found;
+    if (position == null || position.pixels <= position.minScrollExtent) return;
+    position.animateTo(position.minScrollExtent,
+        duration: motionDuration(const Duration(milliseconds: 220)),
+        curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

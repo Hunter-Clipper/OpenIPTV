@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_iptv/core/services/parental_service.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/loading_view.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
 import 'package:open_iptv/shared/widgets/settings_group.dart';
@@ -36,8 +37,9 @@ class _ParentalScreenState extends ConsumerState<ParentalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(appPreferencesProvider).valueOrNull;
-    final activeProfile = ref.watch(activeProfileProvider).valueOrNull;
+    final l10n = AppLocalizations.of(context);
+    final prefs = ref.watch(appPreferencesProvider).value;
+    final activeProfile = ref.watch(activeProfileProvider).value;
 
     if (prefs == null || activeProfile == null) {
       return const Scaffold(
@@ -47,8 +49,8 @@ class _ParentalScreenState extends ConsumerState<ParentalScreen> {
 
     if (!activeProfile.isAdmin) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Parental Controls')),
-        body: const Center(child: Text('Admins only.')),
+        appBar: AppBar(title: Text(l10n.parentalTitle)),
+        body: Center(child: Text(l10n.parentalAdminsOnly)),
       );
     }
 
@@ -57,64 +59,65 @@ class _ParentalScreenState extends ConsumerState<ParentalScreen> {
     final enabled = prefs.parentalProtectionEnabled;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Parental Controls')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          SettingsGroup(title: 'Protection', children: [
-            TvActivatable(
-              autofocus: true,
-              onTap: () => _setProtectionEnabled(prefs, !enabled),
-              builder: (_) => SwitchListTile(
-                secondary: IconBadge(
-                  icon: enabled
-                      ? Icons.lock_outline
-                      : Icons.lock_open_outlined,
+      appBar: AppBar(title: Text(l10n.parentalTitle)),
+      body: TvFollowFocus(
+          focusFirst: true,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              SettingsGroup(title: l10n.parentalProtectionGroup, children: [
+                TvActivatable(
+                  autofocus: true,
+                  onTap: () => _setProtectionEnabled(prefs, !enabled),
+                  builder: (_) => SwitchListTile(
+                    secondary: IconBadge(
+                      icon: enabled
+                          ? Icons.lock_outline
+                          : Icons.lock_open_outlined,
+                    ),
+                    title: Text(l10n.parentalProtectionTitle),
+                    subtitle: Text(
+                      enabled
+                          ? l10n.parentalProtectionOn
+                          : l10n.parentalProtectionOff,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    value: enabled,
+                    onChanged: (v) => _setProtectionEnabled(prefs, v),
+                  ),
                 ),
-                title: const Text('Parental Protection'),
-                subtitle: Text(
-                  enabled
-                      ? 'Adult and locked categories require an admin PIN'
-                      : 'Off — all content is visible',
-                  style: theme.textTheme.bodySmall,
-                ),
-                value: enabled,
-                onChanged: (v) => _setProtectionEnabled(prefs, v),
-              ),
-            ),
-          ]),
+              ]),
 
-          // Locked category list
-          if (enabled)
-            SettingsGroup(
-              title: 'Locked Categories',
-              description: 'Adult content is locked automatically. '
-                  'Categories below were added by the playlist scan.',
-              children: [
-                if (locked.isEmpty)
-                  const ListTile(
-                    leading: IconBadge(icon: Icons.info_outline),
-                    title: Text('No other locked categories'),
-                  )
-                else
-                  ...locked.map((cat) => ListTile(
-                        leading: const IconBadge(icon: Icons.lock_outline),
-                        title: Text(context.displayName(cat)),
-                        trailing: TvActivatable(
-        round: true,
-                          onTap: () => _removeLockedCat(prefs, cat),
-                          builder: (onTap) => IconButton(
-                            icon: Icon(Icons.delete_outline,
-                                color: theme.colorScheme.error),
-                            tooltip: 'Remove from locked list',
-                            onPressed: onTap,
-                          ),
-                        ),
-                      )),
-              ],
-            ),
-        ],
-      ),
+              // Locked category list
+              if (enabled)
+                SettingsGroup(
+                  title: l10n.parentalLockedGroup,
+                  description: l10n.parentalLockedDescription,
+                  children: [
+                    if (locked.isEmpty)
+                      ListTile(
+                        leading: const IconBadge(icon: Icons.info_outline),
+                        title: Text(l10n.parentalNoLocked),
+                      )
+                    else
+                      ...locked.map((cat) => ListTile(
+                            leading: const IconBadge(icon: Icons.lock_outline),
+                            title: Text(context.displayName(cat)),
+                            trailing: TvActivatable(
+                              round: true,
+                              onTap: () => _removeLockedCat(prefs, cat),
+                              builder: (onTap) => IconButton(
+                                icon: Icon(Icons.delete_outline,
+                                    color: theme.colorScheme.error),
+                                tooltip: l10n.parentalRemoveTooltip,
+                                onPressed: onTap,
+                              ),
+                            ),
+                          )),
+                  ],
+                ),
+            ],
+          )),
     );
   }
 }

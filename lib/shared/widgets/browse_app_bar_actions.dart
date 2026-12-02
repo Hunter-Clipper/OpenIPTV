@@ -1,7 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:open_iptv/core/providers/theme_providers.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 
 /// The AppBar actions shared by every browse screen (Live TV, Movies, Series
@@ -15,15 +18,32 @@ class SortToggleAction extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sort = ref.watch(contentSortProvider);
+    // "My order" joins the cycle only once the user has arranged something.
+    final hasMyOrder =
+        ref.watch(channelCustomProvider.select((c) => c.order.isNotEmpty));
+    final next = switch (sort) {
+      'provider' => 'az',
+      'az' => hasMyOrder ? 'custom' : 'provider',
+      _ => 'provider',
+    };
+    final l10n = AppLocalizations.of(context);
     return TvActivatable(
         round: true,
       onTap: () async {
         final prefs = await ref.read(appPreferencesProvider.future);
-        await setContentSort(ref, sort == 'az' ? 'provider' : 'az', prefs);
+        await setContentSort(ref, next, prefs);
       },
       builder: (onTap) => IconButton(
-        icon: Icon(sort == 'az' ? Icons.sort_by_alpha : Icons.sort),
-        tooltip: sort == 'az' ? 'Sorted A–Z' : 'Provider order',
+        icon: Icon(switch (sort) {
+          'az' => Icons.sort_by_alpha,
+          'custom' => Icons.swap_vert_rounded,
+          _ => Icons.sort,
+        }),
+        tooltip: switch (sort) {
+          'az' => l10n.browseActionsSortedAz,
+          'custom' => 'My order',
+          _ => l10n.browseActionsProviderOrder,
+        },
         onPressed: onTap,
       ),
     );
@@ -56,8 +76,8 @@ class ViewModeToggleAction extends ConsumerWidget {
       builder: (onTap) => IconButton(
         icon: Icon(viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
         tooltip: viewMode == 'grid'
-            ? 'Switch to list view'
-            : 'Switch to grid view',
+            ? AppLocalizations.of(context).browseActionsSwitchToList
+            : AppLocalizations.of(context).browseActionsSwitchToGrid,
         onPressed: onTap,
       ),
     );
@@ -90,7 +110,9 @@ class HomeLayoutToggleAction extends ConsumerWidget {
       },
       builder: (onTap) => IconButton(
         icon: Icon(posters ? Icons.view_list : Icons.view_carousel_outlined),
-        tooltip: posters ? 'Switch to compact view' : 'Switch to poster view',
+        tooltip: posters
+            ? AppLocalizations.of(context).browseActionsSwitchToCompact
+            : AppLocalizations.of(context).browseActionsSwitchToPosters,
         onPressed: onTap,
       ),
     );

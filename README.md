@@ -21,6 +21,16 @@
 > community-maintained [iptv-org/iptv](https://github.com/iptv-org/iptv) repository, which lists freely
 > available channels and is used for our screenshots. 
 
+> [!NOTE]
+> **Forks and unofficial builds.** OpenIPTV is free software (GPL-3.0), so anyone may fork and change it.
+> Forks, rebrands and other apps built from this code are **not affiliated with, endorsed by or supported by
+> this project**, and we are not responsible for what they do or which services they connect to. The only
+> official OpenIPTV builds are the files on this repository's
+> [Releases page](https://github.com/Hunter-Clipper/OpenIPTV/releases). If you are using a differently named
+> app, ask its author, not us. Fork authors: please keep the upstream copyright notices, say clearly that your
+> app is a modified version, and point the in-app updater at your own releases
+> (`--dart-define=OPENIPTV_UPDATE_FEED=…`).
+
 ---
 
 ## Install
@@ -83,6 +93,11 @@
 - **Android Auto:** browse Live TV, Movies and Series on your car's screen and listen while you drive, with play, pause, next and previous on the car display. Your place in movies and episodes is saved. **Parked?** Watch the picture full screen on the car display with the small **OpenIPTV Video** add-on (Settings → Playback → Video in the Car). Cars that limit apps while driving close the picture, and the sound carries on.
 - **Cast to your TV** from your phone: send a channel, movie or episode to a Chromecast or Google TV and keep using the phone as the remote (play, pause, seek, switch channels, volume). Your place in movies and episodes is saved while you cast.
 
+**Make it yours**
+- **Arrange Channels** (Settings → Live TV): pick up a channel with OK and move it where you want it (drag on a phone). A **My order** sort shows your list everywhere, and channels you never moved follow in the provider's order.
+- **Organise from your phone (TV):** scan a QR code and a private page, served by your TV over your own Wi-Fi, lets you order, hide, show and rename playlists, categories and channels. Nothing changes until you press **Save**; nothing ever leaves your home network, and the code is open to read on GitHub.
+- **Playlist order and Sort A–Z**, **reminders** for programmes you don't want to miss (Settings → Reminders), and a **Storage** page (Settings → Storage) that shows what the app uses and clears pictures and temporary files. Pictures are capped at 256 MB.
+
 **For the whole household**
 - Profiles with a "Who's watching?" screen, optional PINs (typed on your device's own number keyboard) and admin/standard roles. On phones, the admin can use their **fingerprint or face** instead of typing the admin PIN.
 - **Parental controls** that lock adult categories behind the admin PIN everywhere (without false alarms like "Adult Swim"). Kids profiles hide adult content entirely.
@@ -119,8 +134,8 @@
 | 2 | Android TV / Fire TV | ✅ Beta — [latest release](https://github.com/Hunter-Clipper/OpenIPTV/releases/latest) |
 | 3 | iOS + iPadOS | 📋 Planned |
 | 4 | Apple TV | 📋 Planned |
-| 5 | Windows + macOS | 📋 Planned |
-| 6 | Web browser | 🚧 In dev — [follow the PR](https://github.com/Hunter-Clipper/OpenIPTV/pull/45) |
+| 5 | macOS | 📋 Planned |
+| 6 | Windows/Web browser | 🚧 In dev — [follow the PRs](https://github.com/Hunter-Clipper/OpenIPTV/pull/45) |
 
 **Next up:** promoting a profile to admin, and deep links. Plans for the other platforms: [iOS](https://github.com/Hunter-Clipper/OpenIPTV/pull/42), [Windows](https://github.com/Hunter-Clipper/OpenIPTV/pull/43) and [web](https://github.com/Hunter-Clipper/OpenIPTV/pull/45).
 
@@ -143,10 +158,35 @@ The full list of what the app contacts is in [PRIVACY.md](PRIVACY.md).
 
 | Tool | Version |
 |---|---|
-| Flutter | 3.22+ (stable; developed on 3.44) |
-| Dart | 3.4+ |
-| Android SDK | minSdk 24 (Android 7.0), compile/target SDK 36 |
+| Flutter | 3.50 (stable; what the app is developed and tested on) |
+| Dart | 3.14 (comes with Flutter 3.50) |
+| Android SDK | minSdk 24 (Android 7.0), compile SDK 37 — install platform 37 and build-tools 35 |
+| Android NDK | 29.0.14206865 (OpenVPN native build) |
+| Android Gradle plugin | 9.3.1, with Gradle 9.5.0 and Kotlin 2.4.21 (Android's built-in Kotlin) |
 | Java | 17 (for Android Gradle) |
+
+How to check and update dependencies, what is held back and why, and how the built-in VPN is tested: [docs/DEPENDENCY_REVIEW.md](docs/DEPENDENCY_REVIEW.md).
+
+### Main libraries
+
+The versions below are what `pubspec.yaml` and `pubspec.lock` pin; keep this table in step whenever dependencies change.
+
+| Area | Library | Version |
+|---|---|---|
+| State | `flutter_riverpod`, `riverpod_annotation` (+ `riverpod_generator`) | 3.5 / 4.0 (+ 4.0) |
+| UI toolkit (Material, Cupertino) | `material_ui`, `cupertino_ui` (split out of the Flutter SDK in 3.47) | 1.2, 1.0 |
+| Navigation | `go_router` | 18.1 |
+| Database | `drift` (+ `drift_dev`) on `sqlite3` with its SQLCipher build | 2.35 (+ 2.35) / 3.5 |
+| Secure storage (database key) | `flutter_secure_storage` | 11.2 |
+| Images | `cached_network_image` | 4.0 |
+| Files and sharing | `file_picker`, `share_plus`, `archive` | 13.4, 13.3, 4.7 |
+| QR codes | `qr` | 4.0 |
+| Background work, notifications, permissions | `workmanager`, `flutter_local_notifications`, `permission_handler` | 0.10, 23.0, 13.0 |
+| Guide parsing | `xml` | 7.0 |
+| App info | `package_info_plus` | 10.2 |
+| Android video | AndroidX Media3 ExoPlayer | 1.11 |
+
+`intl` stays at 0.20.3 because the Flutter SDK pins it.
 
 ```bash
 git clone https://github.com/Hunter-Clipper/OpenIPTV.git
@@ -186,8 +226,8 @@ android/app/src/main/kotlin/com/openiptv/app/
 
 ### Architecture
 
-- **State:** Riverpod 2, partly code-generated with `riverpod_annotation`.
-- **Database:** Drift on SQLCipher (AES-256, key kept in the Android Keystore via `flutter_secure_storage`), with versioned, guarded migrations. Encryption is on by default; slow TV devices can disable it (Settings → Power User Tools → Skip Database Encryption) to use plain SQLite for faster reads.
+- **State:** Riverpod 3, partly code-generated with `riverpod_annotation`.
+- **Database:** Drift on SQLCipher (AES-256, bundled by `package:sqlite3`'s build hook; the key is kept in the Android Keystore via `flutter_secure_storage`), with versioned, guarded migrations. Encryption is on by default; slow TV devices can disable it (Settings → Power User Tools → Skip Database Encryption) to use plain SQLite for faster reads.
 - **Navigation:** `go_router`. On Android TV (detected natively via `UiModeManager`) the tab bar becomes a side rail with remote-first focus handling.
 - **Video:** a custom native player on AndroidX Media3 **ExoPlayer**, rendered into a Flutter `Texture` (a `SurfaceTexture`, so decoder crop is honoured). It handles HLS, MPEG-TS, MP4/MKV, hardware decoding, CEA-608/708 captions and audio/subtitle track selection.
 - **Parsing:** custom Dart M3U, XMLTV and Xtream parsers; large payloads are decoded off the UI thread.
@@ -214,7 +254,7 @@ android/app/src/main/kotlin/com/openiptv/app/
 2. Branch from `main` (`feature/<issue-number>-short-description`) and open a PR referencing the issue.
 3. Use short imperative commit subjects: `fix: channel list respects sort toggle`.
 
-Before opening a PR: `flutter analyze` is clean, `flutter test` passes, and no new dependencies without discussion first.
+Before opening a PR: `flutter analyze` is clean, `flutter test` passes, and no new dependencies without discussion first. When you change dependencies, update the "Main libraries" table above in the same PR.
 
 Please don't open issues or PRs asking for, sharing or linking to playlists or streams. They will be closed.
 

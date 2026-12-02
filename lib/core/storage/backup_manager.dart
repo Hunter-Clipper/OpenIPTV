@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:open_iptv/core/models/profile.dart';
 import 'package:open_iptv/core/models/source.dart';
@@ -88,6 +89,27 @@ class BackupManager {
       'profiles': profiles.map(_encodeProfile).toList(),
       'sources': encodedSources,
       'settings': _encodeSettings(),
+      // Extra guides and the guides chosen by hand (#40). Automatic matches
+      // are not saved: they are worked out again after a restore.
+      'extraGuides': [
+        for (final g in await db.getExtraGuides())
+          {
+            'id': g.id,
+            'name': g.name,
+            'url': g.url,
+            'enabled': g.enabled,
+            'sortOrder': g.sortOrder,
+          },
+      ],
+      'guideLinks': [
+        for (final l in await db.getGuideLinks())
+          if (l.kind == 'manual')
+            {
+              'channelId': l.channelId,
+              'guideRef': l.guideRef,
+              'xmltvId': l.xmltvId,
+            },
+      ],
     });
 
     final hasPassword = password != null && password.isNotEmpty;
@@ -109,7 +131,7 @@ class BackupManager {
       archive.addFile(_rawFile('data.json', utf8.encode(payload)));
     }
 
-    return Uint8List.fromList(ZipEncoder().encode(archive)!);
+    return Uint8List.fromList(ZipEncoder().encode(archive));
   }
 
   // ---------------------------------------------------------------------------
@@ -187,6 +209,40 @@ class BackupManager {
     }
     await _applySettings(settings);
 
+    // Guides and links from a backup are checked field by field: a damaged
+    // or hand-edited file skips the bad entries and never aborts the restore.
+    final okId = RegExp(r'^[A-Za-z0-9_\-]{1,64}$');
+    final extras = data['extraGuides'];
+    for (final m in extras is List ? extras : const []) {
+      if (m is! Map) continue;
+      final id = m['id'];
+      final url = m['url'];
+      if (id is! String || !okId.hasMatch(id)) continue;
+      if (url is! String || !(Uri.tryParse(url)?.hasAuthority ?? false)) continue;
+      final name = m['name'];
+      final enabled = m['enabled'];
+      final order = m['sortOrder'];
+      await db.upsertExtraGuide(ExtraGuidesCompanion(
+        id: Value(id),
+        name: Value(name is String && name.isNotEmpty ? name : url),
+        url: Value(url),
+        enabled: Value(enabled is bool ? enabled : true),
+        sortOrder: Value(order is int ? order : 0),
+      ));
+    }
+    final linkList = data['guideLinks'];
+    for (final m in linkList is List ? linkList : const []) {
+      if (m is! Map || m['channelId'] is! String) continue;
+      final ref = m['guideRef'];
+      final xid = m['xmltvId'];
+      await db.setGuideLink(GuideLinksCompanionArgs(
+        channelId: m['channelId'] as String,
+        kind: 'manual',
+        guideRef: ref is String ? ref : null,
+        xmltvId: xid is String ? xid : null,
+      ));
+    }
+
     return BackupSummary(
       profileCount: profiles.length,
       sourceCount: sources.length,
@@ -218,6 +274,7 @@ class BackupManager {
         'isKidsProfile': p.isKidsProfile,
         'isAdmin': p.isAdmin,
         'accentColor': p.accentColor,
+        'themeId': p.themeId,
         'createdAt': p.createdAt.toIso8601String(),
         'updatedAt': p.updatedAt.toIso8601String(),
       };
@@ -250,6 +307,7 @@ class BackupManager {
         isKidsProfile: m['isKidsProfile'] as bool? ?? false,
         isAdmin: m['isAdmin'] as bool? ?? false,
         accentColor: m['accentColor'] as String? ?? '0A84FF',
+        themeId: m['themeId'] as String? ?? 'standard',
         createdAt: DateTime.parse(m['createdAt'] as String),
         updatedAt: DateTime.parse(m['updatedAt'] as String),
       );
@@ -341,6 +399,13 @@ class BackupManager {
       encode: (p) => p.accentColor,
       decode: (p, v) async {
         if (v is String) await p.setAccentColor(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'themeId',
+      encode: (p) => p.themeId,
+      decode: (p, v) async {
+        if (v is String) await p.setThemeId(v);
       },
     ),
     PreferenceEntry(
@@ -453,6 +518,176 @@ class BackupManager {
       encode: (p) => p.askStartOver,
       decode: (p, v) async {
         if (v is bool) await p.setAskStartOver(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'panelTimeoutSeconds',
+      encode: (p) => p.panelTimeoutSeconds,
+      decode: (p, v) async {
+        if (v is int) await p.setPanelTimeoutSeconds(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'audioDelayMs',
+      encode: (p) => p.audioDelayMs,
+      decode: (p, v) async {
+        if (v is int) await p.setAudioDelayMs(v.clamp(-500, 1000));
+      },
+    ),
+    PreferenceEntry(
+      key: 'showFavoritesCategory',
+      encode: (p) => p.showFavoritesCategory,
+      decode: (p, v) async {
+        if (v is bool) await p.setShowFavoritesCategory(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'showRecentCategory',
+      encode: (p) => p.showRecentCategory,
+      decode: (p, v) async {
+        if (v is bool) await p.setShowRecentCategory(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'showAllCategory',
+      encode: (p) => p.showAllCategory,
+      decode: (p, v) async {
+        if (v is bool) await p.setShowAllCategory(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideShowNames',
+      encode: (p) => p.guideShowNames,
+      decode: (p, v) async {
+        if (v is bool) await p.setGuideShowNames(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideTwoLineNames',
+      encode: (p) => p.guideTwoLineNames,
+      decode: (p, v) async {
+        if (v is bool) await p.setGuideTwoLineNames(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideTwoLineTitles',
+      encode: (p) => p.guideTwoLineTitles,
+      decode: (p, v) async {
+        if (v is bool) await p.setGuideTwoLineTitles(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideHighlightPlaying',
+      encode: (p) => p.guideHighlightPlaying,
+      decode: (p, v) async {
+        if (v is bool) await p.setGuideHighlightPlaying(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'playlistOrder',
+      encode: (p) => p.playlistOrder,
+      decode: (p, v) async {
+        if (v is List) {
+          await p.setPlaylistOrder([
+            for (final id in v)
+              if (id is String) id,
+          ]);
+        }
+      },
+    ),
+    PreferenceEntry(
+      key: 'channelCustom',
+      encode: (p) => p.channelCustomJson,
+      decode: (p, v) async {
+        if (v is String && v.length < 2000000) await p.setChannelCustomJson(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'language',
+      encode: (p) => p.language,
+      decode: (p, v) async {
+        // Kept even if this build doesn't ship the language: it is ignored
+        // (English shows) until the language exists, then works again.
+        if (v is String && RegExp(r'^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$').hasMatch(v)) {
+          await p.setLanguage(v);
+        }
+      },
+    ),
+    PreferenceEntry(
+      key: 'fontScale',
+      encode: (p) => p.fontScale,
+      decode: (p, v) async {
+        if (v is num && const [0.85, 1.0, 1.15, 1.3].contains(v.toDouble())) {
+          await p.setFontScale(v.toDouble());
+        }
+      },
+    ),
+    PreferenceEntry(
+      key: 'overlayOpacity',
+      encode: (p) => p.overlayOpacity,
+      decode: (p, v) async {
+        if (v is String &&
+            const ['solid', 'normal', 'clear', 'veryclear'].contains(v)) {
+          await p.setOverlayOpacity(v);
+        }
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideDaysAhead',
+      encode: (p) => p.guideDaysAhead,
+      decode: (p, v) async {
+        if (v is int) await p.setGuideDaysAhead(v.clamp(1, 14));
+      },
+    ),
+    PreferenceEntry(
+      key: 'smartGuideAssign',
+      encode: (p) => p.smartGuideAssign,
+      decode: (p, v) async {
+        if (v is bool) await p.setSmartGuideAssign(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideMatchMode',
+      encode: (p) => p.guideMatchMode,
+      decode: (p, v) async {
+        if (v is String) await p.setGuideMatchMode(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'guideDescriptions',
+      encode: (p) => p.guideDescriptions,
+      decode: (p, v) async {
+        if (v is bool) await p.setGuideDescriptions(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'seekKeys',
+      encode: (p) => p.seekKeys,
+      decode: (p, v) async {
+        if (v is String && const ['media', 'leftRight', 'upDown'].contains(v)) {
+          await p.setSeekKeys(v);
+        }
+      },
+    ),
+    PreferenceEntry(
+      key: 'streamDetails',
+      encode: (p) => p.streamDetails,
+      decode: (p, v) async {
+        if (v is bool) await p.setStreamDetails(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'skipSeconds',
+      encode: (p) => p.skipSeconds,
+      decode: (p, v) async {
+        if (v is int) await p.setSkipSeconds(v);
+      },
+    ),
+    PreferenceEntry(
+      key: 'lastChannelOnStart',
+      encode: (p) => p.lastChannelOnStart,
+      decode: (p, v) async {
+        if (v is bool) await p.setLastChannelOnStart(v);
       },
     ),
     // Player buffer (Power User Tools)

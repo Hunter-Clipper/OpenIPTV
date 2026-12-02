@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +30,7 @@ import 'package:open_iptv/shared/widgets/star_button.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/shared/utils/pull_refresh.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -59,12 +60,15 @@ final _episodesInProgressProvider = StreamProvider<List<Episode>>((ref) {
 });
 
 Future<void> _refreshSeries(BuildContext context, WidgetRef ref) async {
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await refreshBrowsedPlaylists(
         context, ref, (manager, s) => manager.refreshSeries(s));
   } finally {
-    ref.invalidate(_allSeriesProvider);
-    await ref.read(_allSeriesProvider.future);
+    // The screen may have been left during a long refresh; using its ref
+    // then throws, so go through the app's container instead.
+    container.invalidate(_allSeriesProvider);
+    await container.read(_allSeriesProvider.future);
   }
 }
 
@@ -119,19 +123,19 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
   Widget build(BuildContext context) {
     final allAsync = ref.watch(_allSeriesProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final profileId = profile?.id;
 
     final sort = ref.watch(contentSortProvider);
     final posterView = ref.watch(homeLayoutSeriesProvider) != 'compact';
-    final parentalPrefs = ref.watch(appPreferencesProvider).valueOrNull;
+    final parentalPrefs = ref.watch(appPreferencesProvider).value;
     final sessionUnlocked = ref.watch(parentalSessionUnlockedProvider);
     final inProgress =
-        ref.watch(_episodesInProgressProvider).valueOrNull ?? [];
+        ref.watch(_episodesInProgressProvider).value ?? [];
     return Scaffold(
       appBar: AppBar(
         leading: const AppLogo(),
-        title: const Text('Series'),
+        title: Text(AppLocalizations.of(context).seriesTitle),
         actions: [
           HomeLayoutToggleAction(
             provider: homeLayoutSeriesProvider,
@@ -144,7 +148,7 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
       body: allAsync.when(
         loading: () => const SkeletonList(leadingSize: 28),
         error: (_, __) => ErrorStateView(
-          message: "Couldn't load series. Try again.",
+          message: AppLocalizations.of(context).seriesLoadError,
           onRetry: () => _refreshSeries(context, ref),
         ),
         data: (all) {
@@ -198,7 +202,7 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
                 if (favorites.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _HorizontalPosterRow(
-                      title: 'Favorites',
+                      title: AppLocalizations.of(context).detailFavorites,
                       items: favorites,
                       profileId: profileId,
                       isFavoritesRow: true,
@@ -244,7 +248,7 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
       return [
         SliverToBoxAdapter(
           child: _HorizontalPosterRow(
-            title: 'All Series',
+            title: AppLocalizations.of(context).seriesAll,
             items: all.take(_railLength).toList(),
             profileId: profileId,
             onSeeAll: () => _tapGenre('All'),
@@ -296,7 +300,8 @@ class _SeriesScreenState extends ConsumerState<SeriesScreen> {
   }) {
     final genreCounts = buildGenreCounts(all, (s) => s.genre);
     return [
-      const SliverToBoxAdapter(child: RailHeader(title: 'Browse by Genre')),
+      SliverToBoxAdapter(
+          child: RailHeader(title: AppLocalizations.of(context).detailBrowseByGenre)),
       SliverToBoxAdapter(
         child: _GenreTileList(
           genres: genres.isEmpty ? ['All'] : genres,
@@ -338,7 +343,7 @@ class _SeriesGenreScreenState extends ConsumerState<SeriesGenreScreen> {
   Widget build(BuildContext context) {
     final allAsync = ref.watch(_allSeriesProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final profileId = profile?.id;
     final columns = PlatformHelper.posterColumns(context);
     final sort = ref.watch(contentSortProvider);
@@ -347,7 +352,7 @@ class _SeriesGenreScreenState extends ConsumerState<SeriesGenreScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.genre == 'All'
-            ? 'All Series'
+            ? AppLocalizations.of(context).seriesAll
             : context.displayName(widget.genre)),
         actions: [
           ViewModeToggleAction(
@@ -361,7 +366,7 @@ class _SeriesGenreScreenState extends ConsumerState<SeriesGenreScreen> {
       body: allAsync.when(
         loading: () => const SkeletonList(leadingSize: 48),
         error: (_, __) => ErrorStateView(
-          message: "Couldn't load series. Try again.",
+          message: AppLocalizations.of(context).seriesLoadError,
           onRetry: () => _refreshSeries(context, ref),
         ),
         data: (all) {
@@ -375,10 +380,10 @@ class _SeriesGenreScreenState extends ConsumerState<SeriesGenreScreen> {
               key: ValueKey('${widget.genre}_${sort}_$viewMode'),
               slivers: [
                 if (filtered.isEmpty)
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     child: EmptyStateView(
                       icon: Icons.video_library_outlined,
-                      message: 'No series found.',
+                      message: AppLocalizations.of(context).seriesNoneFound,
                     ),
                   )
                 else if (viewMode == 'list')
@@ -455,7 +460,7 @@ class _GenreTileList extends StatelessWidget {
       children: [
         for (var i = 0; i < genres.length; i++)
           CategoryTile(
-            label: genres[i],
+            label: genres[i] == 'All' ? AppLocalizations.of(context).detailAllGenre : genres[i],
             count: seriesCounts[genres[i]] ?? 0,
             icon: genres[i] == 'All'
                 ? Icons.video_library_outlined
@@ -532,7 +537,7 @@ void _showSeriesOptions(
   HapticFeedback.mediumImpact();
   final isFav = ref
           .read(activeProfileProvider)
-          .valueOrNull
+          .value
           ?.favoriteSeriesIds
           .contains(series.id) ??
       false;
@@ -546,7 +551,9 @@ void _showSeriesOptions(
           ListTile(
             autofocus: true,
             leading: Icon(isFav ? Icons.star_border : Icons.star),
-            title: Text(isFav ? 'Remove from Favorites' : 'Add to Favorites'),
+            title: Text(isFav
+                ? AppLocalizations.of(context).detailRemoveFromFavorites
+                : AppLocalizations.of(context).detailAddToFavorites),
             onTap: () async {
               Navigator.pop(sheetContext);
               await ref
@@ -576,7 +583,7 @@ class _SeriesListTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFav = ref.watch(activeProfileProvider.select(
-        (a) => a.valueOrNull?.favoriteSeriesIds.contains(series.id) ?? false));
+        (a) => a.value?.favoriteSeriesIds.contains(series.id) ?? false));
     void onTap() => context.push('/series/${series.id}');
     return TvFocusable(
       wrapsGesture: false,
@@ -607,7 +614,9 @@ class _SeriesListTile extends ConsumerWidget {
                 : Theme.of(context).colorScheme.onSurfaceVariant,
             size: 20,
           ),
-          tooltip: isFav ? 'Remove from Favorites' : 'Add to Favorites',
+          tooltip: isFav
+              ? AppLocalizations.of(context).detailRemoveFromFavorites
+              : AppLocalizations.of(context).detailAddToFavorites,
           onPressed: profileId == null
               ? null
               : () async {
@@ -644,7 +653,7 @@ class _PosterCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFav = ref.watch(activeProfileProvider.select(
-        (a) => a.valueOrNull?.favoriteSeriesIds.contains(series.id) ?? false));
+        (a) => a.value?.favoriteSeriesIds.contains(series.id) ?? false));
 
     return TvFocusable(
       onTap: () => context.push('/series/${series.id}',
@@ -709,11 +718,12 @@ class _EpisodeContinueWatchingRow extends ConsumerWidget {
               autofocus: true,
               leading: Icon(Icons.remove_circle_outline,
                   color: Theme.of(context).colorScheme.error),
-              title: const Text('Remove from Continue Watching'),
+              title: Text(
+                  AppLocalizations.of(sheetContext).detailRemoveFromContinueWatching),
               onTap: () async {
                 Navigator.pop(sheetContext);
                 final profileId =
-                    ref.read(activeProfileProvider).valueOrNull?.id;
+                    ref.read(activeProfileProvider).value?.id;
                 if (profileId == null) return;
                 await ref
                     .read(appDatabaseProvider)
@@ -732,11 +742,11 @@ class _EpisodeContinueWatchingRow extends ConsumerWidget {
     // often absent) and name — "S01E01 · Episode 1" alone doesn't say which
     // show it is.
     final seriesById = {
-      for (final s in ref.watch(_allSeriesProvider).valueOrNull ?? const [])
+      for (final s in ref.watch(_allSeriesProvider).value ?? const [])
         s.id: s,
     };
     return MediaRail(
-      title: 'Continue Watching',
+      title: AppLocalizations.of(context).detailContinueWatching,
       autofocusFirst: autofocusFirst,
       fallbackIcon: Icons.video_library_outlined,
       items: [

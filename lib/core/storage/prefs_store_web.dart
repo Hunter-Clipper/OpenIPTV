@@ -44,5 +44,18 @@ class PrefsStore {
   Future<void> setStringList(String key, List<String> value) async =>
       _ls[key] = jsonEncode(value);
 
+  double? getDouble(String key) {
+    final v = _ls[key];
+    return v == null ? null : double.tryParse(v);
+  }
+
+  Future<void> setDouble(String key, double value) async =>
+      _ls[key] = value.toString();
+
+  Set<String> getKeys() => _ls.keys.toSet();
+
+  /// Nothing to re-read: there is no background isolate in a browser.
+  Future<void> reload() async {}
+
   Future<void> remove(String key) async => _ls.remove(key);
 }

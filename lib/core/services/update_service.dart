@@ -34,9 +34,26 @@ const carVideoAddonPackage = 'com.openiptv.app.carvideo';
 /// are offered an update.
 const carVideoAddonVersion = 1;
 
-const _r2MirrorBaseUrl = 'https://openiptv-mirror.hunterclipper.com';
-const _r2MirrorFallbackUrl =
-    'https://pub-0edfbe67bad843dea3904e2a16a01d62.r2.dev';
+/// The official app's package name. Only this build is offered the official
+/// project's releases; a fork that changes its package name is never sent our
+/// release notes or our APK, and one that points the feed at its own
+/// releases gets its own (see `OPENIPTV_UPDATE_FEED`).
+const _officialPackage = 'com.openiptv.app';
+
+/// Whether the build was given its own update feed (forks, test feeds).
+const _customFeed = bool.hasEnvironment('OPENIPTV_UPDATE_FEED');
+
+/// Mirror downloads (Cloudflare R2). Official builds only: a build with its
+/// own feed downloads from that feed's release and nowhere else, unless it
+/// also sets `OPENIPTV_UPDATE_MIRROR` (a base URL holding `latest/<asset>`).
+const _r2MirrorBaseUrl = String.fromEnvironment(
+  'OPENIPTV_UPDATE_MIRROR',
+  defaultValue:
+      _customFeed ? '' : 'https://openiptv-mirror.hunterclipper.com',
+);
+const _r2MirrorFallbackUrl = _customFeed
+    ? ''
+    : 'https://pub-0edfbe67bad843dea3904e2a16a01d62.r2.dev';
 const _playStoreInstaller = 'com.android.vending';
 
 /// A semantic version (major.minor.patch); anything after the numbers
@@ -160,6 +177,14 @@ class UpdateService {
   Future<bool> _askSelfUpdatable() async {
     if (kIsWeb || !Platform.isAndroid) return false;
     try {
+      if (!_customFeed &&
+          (await PackageInfo.fromPlatform()).packageName != _officialPackage) {
+        return false; // a renamed fork must not follow our releases
+      }
+    } catch (_) {
+      // Unknown package: fall through to the installer check.
+    }
+    try {
       final installer = await _channel.invokeMethod<String>('installerPackage');
       return installer != _playStoreInstaller;
     } on PlatformException {
@@ -234,8 +259,10 @@ class UpdateService {
         fileName == 'OpenIPTV' ? androidReleaseAsset : carVideoAddonAsset;
     final urls = <String>[
       info.apkUrl,
-      '$_r2MirrorBaseUrl/latest/$mirrorAsset',
-      '$_r2MirrorFallbackUrl/latest/$mirrorAsset',
+      if (_r2MirrorBaseUrl.isNotEmpty)
+        '$_r2MirrorBaseUrl/latest/$mirrorAsset',
+      if (_r2MirrorFallbackUrl.isNotEmpty)
+        '$_r2MirrorFallbackUrl/latest/$mirrorAsset',
     ];
 
     http.StreamedResponse? response;

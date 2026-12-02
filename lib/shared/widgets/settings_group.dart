@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A titled group of settings rows on one rounded card — the Android /
 /// Google TV settings look.
@@ -21,29 +21,32 @@ class SettingsGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(32, 24, 32, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: theme.textTheme.titleSmall!.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (description != null) ...[
-                const SizedBox(height: 4),
+        if (title.isEmpty)
+          const SizedBox(height: 12)
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 24, 32, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  description!,
-                  style: theme.textTheme.bodySmall!
-                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  title,
+                  style: theme.textTheme.titleSmall!.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                if (description != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    description!,
+                    style: theme.textTheme.bodySmall!
+                        .copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Material(
@@ -62,6 +65,22 @@ class SettingsGroup extends StatelessWidget {
 }
 
 /// A settings icon in a soft accent-tinted circle.
+/// Greys a control out while it is off (a refresh is running, say). A
+/// ListTile's own `enabled: false` leaves its icon badge and our theme's text
+/// colours bright, so the whole row is dimmed instead.
+class DimWhen extends StatelessWidget {
+  const DimWhen({super.key, required this.dimmed, required this.child});
+
+  final bool dimmed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+      opacity: dimmed ? 0.38 : 1,
+      duration: const Duration(milliseconds: 150),
+      child: child);
+}
+
 class IconBadge extends StatelessWidget {
   const IconBadge({super.key, required this.icon});
 

@@ -4,12 +4,15 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/models/programme.dart';
 import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/parsers/xmltv_parser.dart';
 import 'package:open_iptv/shared/utils/redact.dart';
 import 'package:open_iptv/shared/utils/run_off_main.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
+import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/shared/utils/friendly_error.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -63,12 +66,16 @@ Stream<T> _stallTimeout<T>(Stream<T> stream, Duration stall) {
 // Top-level so Isolate.run can reference it.
 // Fetches + stream-parses the XMLTV feed entirely off the main thread,
 // returning all programmes at once for batch DB writes on the caller.
-Future<List<Programme>> _fetchAndParseAll(
+Future<({List<Programme> programmes, List<({String id, String name})> channels})>
+    _fetchAndParseAll(
   String epgUrl,
   Duration pastWindow,
+  int daysAhead,
+  bool keepDescriptions,
 ) async {
   final client = http.Client();
   final programmes = <Programme>[];
+  final channels = <({String id, String name})>[];
   try {
     final request = http.Request('GET', Uri.parse(epgUrl));
     final streamed =
@@ -84,7 +91,11 @@ Future<List<Programme>> _fetchAndParseAll(
     // data arrives within the stall window, the stream errors out — a slow
     // but progressing feed keeps going.
     await for (final prog in _stallTimeout(
-      XmltvParser.parse(bodyStream, pastWindow: pastWindow),
+      XmltvParser.parse(bodyStream,
+          pastWindow: pastWindow,
+          windowDays: daysAhead,
+          keepDescriptions: keepDescriptions,
+          onChannel: (id, name) => channels.add((id: id, name: name))),
       const Duration(seconds: 60),
     )) {
       programmes.add(prog);
@@ -92,13 +103,12 @@ Future<List<Programme>> _fetchAndParseAll(
   } finally {
     client.close();
   }
-  return programmes;
+  return (programmes: programmes, channels: channels);
 }
 
 /// Guides are often served as `.xml.gz` without a `Content-Encoding` header
 /// (DrewLive sends `application/gzip`), so the HTTP client hands over the
 /// compressed bytes. Sniff the gzip magic number and unpack when present.
-@visibleForTesting
 Stream<List<int>> maybeGunzip(Stream<List<int>> bytes) async* {
   final chunks = StreamIterator(bytes);
   final head = <int>[];
@@ -124,7 +134,7 @@ Stream<List<int>> maybeGunzip(Stream<List<int>> bytes) async* {
 }
 
 @Riverpod(keepAlive: true)
-EpgService epgService(EpgServiceRef ref) {
+EpgService epgService(Ref ref) {
   return EpgService(db: ref.watch(appDatabaseProvider));
 }
 
@@ -191,18 +201,53 @@ class EpgService {
           ? Duration(days: maxCatchupDays)
           : const Duration(hours: 1);
 
+      // Guide data options (Settings → Advanced → Guide Data). Read here,
+      // not passed in: refreshes also run from the background worker.
+      final prefs = AppPreferences(await PrefsStore.open());
+      final daysAhead = prefs.guideDaysAhead;
+      final keepDescriptions = prefs.guideDescriptions;
+
       onProgress?.call('Downloading TV guide…');
-      final programmes = await runOffMain(
-        () => _fetchAndParseAll(epgUrl, pastWindow),
+      final parsed = await runOffMain(
+        () =>
+            _fetchAndParseAll(epgUrl, pastWindow, daysAhead, keepDescriptions),
         debugName: 'epg-parse',
       );
+      final programmes = parsed.programmes;
 
       debugPrint(
           '[EPG] Parsed ${programmes.length} programmes in ${sw.elapsedMilliseconds}ms');
 
+      // A provider that is busy or rate-limiting can answer "200 OK" with an
+      // empty or error page. That is not a guide: keep what is stored (the
+      // clean-up below would otherwise thin it out) and say so.
+      if (programmes.isEmpty) {
+        throw http.ClientException('empty_guide');
+      }
+
+      // Remember which of the guide's channels actually have programmes:
+      // an entry with none is not "covered" (smart assignment may fill it).
+      try {
+        if (parsed.channels.isNotEmpty) {
+          await db.replaceGuideChannels('src:${source.id}', parsed.channels);
+        }
+        // "Has programmes" means something airing now or later: an entry
+        // holding only old programmes (a guide gone stale) is as good as
+        // empty, and smart assignment may fill that channel instead.
+        final now = DateTime.now();
+        await db.markGuideProgrammes('src:${source.id}', {
+          for (final p in programmes)
+            if (p.end.isAfter(now)) p.channelId,
+        });
+      } catch (e) {
+        debugPrint('[EPG] could not note guide channels: $e');
+      }
+
       // Only delete old programmes after new data is successfully fetched
       // and parsed — a failed refresh keeps the existing guide intact.
       await db.deleteOldProgrammes();
+      await db.deleteProgrammesStartingAfter(
+          DateTime.now().add(Duration(days: daysAhead)));
 
       // Stored straight under the app's own channel ids, so a refresh
       // updates the rows already there. (It used to store every programme
@@ -210,15 +255,30 @@ class EpgService {
       // 11 minutes on a TV stick — and kept programmes for channels the
       // playlist doesn't have.)
       final ids = await db.channelIdsByTvgId(source.id);
+      // Channels the user gave a guide by hand (or "no guide") are served by
+      // that choice, not by the playlist's own guide.
+      final manual = await db.manualLinkedChannelIds();
+      // Channels linked to this playlist's guide by name (smart assignment)
+      // or by hand (Change Guide): filled from the same download.
+      final linkTargets = <String, List<String>>{};
+      for (final l in await db.getGuideLinks()) {
+        if (l.guideRef == 'src:${source.id}' && l.xmltvId != null) {
+          (linkTargets[l.xmltvId!] ??= []).add(l.channelId);
+        }
+      }
       final mapped = [
         for (final p in programmes)
-          if (ids[p.channelId] case final id?)
+          for (final id in {
+            for (final t in ids[p.channelId] ?? const <String>[])
+              if (!manual.contains(t)) t,
+            ...?linkTargets[p.channelId],
+          })
             Programme(
               channelId: id,
               start: p.start,
               end: p.end,
               title: p.title,
-              description: p.description,
+              description: keepDescriptions ? p.description : null,
               category: p.category,
               episodeNum: p.episodeNum,
             ),
@@ -238,6 +298,9 @@ class EpgService {
           '(${programmes.length - mapped.length} for channels not in any '
           'playlist skipped) in ${sw.elapsedMilliseconds}ms');
       await db.compact();
+      await prefs.setGuideStatus(source.id,
+          updatedMs: DateTime.now().millisecondsSinceEpoch,
+          count: totalWritten);
 
       sw.stop();
       debugPrint(
@@ -246,6 +309,10 @@ class EpgService {
       sw.stop();
       debugPrint('[EPG] Error after ${sw.elapsedMilliseconds}ms: '
           '${redactUrl('$e')}\n$st');
+      try {
+        await AppPreferences(await PrefsStore.open())
+            .setGuideStatus(source.id, error: friendlyEpgErrorMessage(e));
+      } catch (_) {}
       // Callers report it ("TV guide isn't available"); swallowing it here
       // made every failed guide refresh look like a success.
       rethrow;

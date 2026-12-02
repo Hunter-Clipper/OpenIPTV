@@ -8,6 +8,7 @@ part 'preferences.g.dart';
 const _kActiveProfileId = 'active_profile_id';
 const _kActiveSourceId = 'active_source_id';
 const _kAccentColor = 'accent_color'; // hex string e.g. '0A84FF'
+const _kThemeId = 'theme_id'; // ThemePreset.id, e.g. 'standard'
 const kSkipDbEncryptionKey = 'skip_db_encryption';
 const _kContentSort = 'content_sort'; // 'az' | 'provider'
 const _kChannelListDensity =
@@ -34,6 +35,35 @@ const _kVideoFit = 'video_fit'; // 'fit' | 'fill' | 'zoom'
 const _kPlayerClockAlways = 'player_clock_always';
 const _kAskStartOver = 'ask_start_over';
 const _kReduceAnimations = 'reduce_animations'; // browser / desktop
+const _kSportsEnabled = 'sports_enabled'; // the Sports tab (off by default)
+const _kSportsLeagues = 'sports_leagues'; // league ids; absent = defaults
+const _kSportsFollowed = 'sports_followed_teams';
+const _kPlaylistOrder = 'playlist_order';
+const _kSportsHideScores = 'sports_hide_scores';
+const _kSportsReminders = 'sports_reminders';
+const _kPanelTimeoutSeconds = 'panel_timeout_seconds'; // player controls
+const _kSkipSeconds = 'skip_seconds'; // skip buttons in the player
+const _kLanguage = 'language'; // 'auto' or a language tag such as 'es' (#172)
+const _kFontScale = 'font_scale'; // text size multiplier (Appearance)
+const _kOverlayOpacity = 'overlay_opacity'; // 'solid' | 'normal' | 'clear' | 'veryclear'
+const _kGuideDays = 'guide_days_ahead'; // days of guide to keep ahead
+const _kSmartGuide = 'smart_guide_assign'; // match channels without a guide
+const _kGuideMatchMode = 'guide_match_mode'; // explicit | standard | optimistic
+const _kGuideDescriptions = 'guide_descriptions'; // store programme descriptions
+const _kStartOnBoot = 'start_on_boot'; // TV: open the app when the TV starts
+const _kStartOnWake = 'start_on_wake'; // TV: open the app when the TV wakes
+const _kShowFavoritesCat = 'show_cat_favorites';
+const _kShowRecentCat = 'show_cat_recent';
+const _kShowAllCat = 'show_cat_all';
+const _kGuideNames = 'guide_show_names';
+const _kGuideTwoLineNames = 'guide_two_line_names';
+const _kGuideTwoLineTitles = 'guide_two_line_titles';
+const _kGuideHighlight = 'guide_highlight_playing';
+const _kChannelCustom = 'channel_custom'; // per profile: hidden channels, names
+const _kSeekKeys = 'seek_keys'; // which remote keys seek in catch-up / movies
+const _kAudioDelayMs = 'audio_delay_ms'; // lip-sync shift
+const _kStreamDetails = 'stream_details'; // resolution/fps/audio badges
+const _kLastChannelOnStart = 'last_channel_on_start';
 const _kBufferPreset = 'buffer_preset'; // see BufferPreset ids
 const _kFullResImages = 'full_res_images'; // Power User Tools
 const _kAudioPassthrough = 'audio_passthrough'; // auto | on | off (#159)
@@ -48,7 +78,7 @@ const _kLastUpdateCheckMs = 'last_update_check_ms';
 const _kSkippedUpdateVersion = 'skipped_update_version';
 
 @Riverpod(keepAlive: true)
-Future<AppPreferences> appPreferences(AppPreferencesRef ref) async {
+Future<AppPreferences> appPreferences(Ref ref) async {
   final prefs = await PrefsStore.open();
   return AppPreferences(prefs);
 }
@@ -70,6 +100,10 @@ class AppPreferences {
   String get accentColor => _prefs.getString(_kAccentColor) ?? '0A84FF';
   Future<void> setAccentColor(String hex) =>
       _prefs.setString(_kAccentColor, hex);
+  String get themeId => _prefs.getString(_kThemeId) ?? 'standard';
+  Future<void> setThemeId(String id) => _prefs.setString(_kThemeId, id);
+
+  // Screen effects (#178): device-wide, all off by default.
 
   bool get skipDbEncryption => _prefs.getBool(kSkipDbEncryptionKey) ?? false;
   Future<void> setSkipDbEncryption(bool value) =>
@@ -174,6 +208,149 @@ class AppPreferences {
 
   bool get askStartOver => _prefs.getBool(_kAskStartOver) ?? true;
   Future<void> setAskStartOver(bool v) => _prefs.setBool(_kAskStartOver, v);
+
+  // Sports (fixtures tab). Device-only choices; no secrets live here.
+  bool get sportsEnabled => _prefs.getBool(_kSportsEnabled) ?? false;
+  Future<void> setSportsEnabled(bool v) => _prefs.setBool(_kSportsEnabled, v);
+
+  /// Selected league ids, or null if the user never chose (use defaults).
+  List<String>? get sportsLeagues => _prefs.getStringList(_kSportsLeagues);
+  Future<void> setSportsLeagues(List<String> v) =>
+      _prefs.setStringList(_kSportsLeagues, v);
+
+  List<String> get sportsFollowedTeams =>
+      _prefs.getStringList(_kSportsFollowed) ?? const [];
+  Future<void> setSportsFollowedTeams(List<String> v) =>
+      _prefs.setStringList(_kSportsFollowed, v);
+
+  /// Playlist ids in the order the user arranged them (empty = as added).
+  List<String> get playlistOrder =>
+      _prefs.getStringList(_kPlaylistOrder) ?? const [];
+  Future<void> setPlaylistOrder(List<String> v) =>
+      _prefs.setStringList(_kPlaylistOrder, v);
+
+  bool get sportsHideScores => _prefs.getBool(_kSportsHideScores) ?? false;
+  Future<void> setSportsHideScores(bool v) =>
+      _prefs.setBool(_kSportsHideScores, v);
+
+  bool get sportsReminders => _prefs.getBool(_kSportsReminders) ?? false;
+  Future<void> setSportsReminders(bool v) =>
+      _prefs.setBool(_kSportsReminders, v);
+
+  /// How long the player's on-screen controls stay up before hiding.
+  int get panelTimeoutSeconds => _prefs.getInt(_kPanelTimeoutSeconds) ?? 4;
+  Future<void> setPanelTimeoutSeconds(int v) =>
+      _prefs.setInt(_kPanelTimeoutSeconds, v);
+
+  /// How far the player's skip back / forward buttons jump (5, 10 or 30).
+  int get skipSeconds => _prefs.getInt(_kSkipSeconds) ?? 10;
+  Future<void> setSkipSeconds(int v) => _prefs.setInt(_kSkipSeconds, v);
+
+  /// 'media' (rewind / fast-forward keys), 'leftRight' or 'upDown'.
+  /// Live TV categories the user can switch off.
+  bool get showFavoritesCategory => _prefs.getBool(_kShowFavoritesCat) ?? true;
+  Future<void> setShowFavoritesCategory(bool v) =>
+      _prefs.setBool(_kShowFavoritesCat, v);
+  bool get showRecentCategory => _prefs.getBool(_kShowRecentCat) ?? true;
+  Future<void> setShowRecentCategory(bool v) =>
+      _prefs.setBool(_kShowRecentCat, v);
+  bool get showAllCategory => _prefs.getBool(_kShowAllCat) ?? true;
+  Future<void> setShowAllCategory(bool v) => _prefs.setBool(_kShowAllCat, v);
+
+  /// TV guide display options.
+  bool get guideShowNames => _prefs.getBool(_kGuideNames) ?? true;
+  Future<void> setGuideShowNames(bool v) => _prefs.setBool(_kGuideNames, v);
+  bool get guideTwoLineNames => _prefs.getBool(_kGuideTwoLineNames) ?? true;
+  Future<void> setGuideTwoLineNames(bool v) =>
+      _prefs.setBool(_kGuideTwoLineNames, v);
+  bool get guideTwoLineTitles => _prefs.getBool(_kGuideTwoLineTitles) ?? false;
+  Future<void> setGuideTwoLineTitles(bool v) =>
+      _prefs.setBool(_kGuideTwoLineTitles, v);
+  bool get guideHighlightPlaying => _prefs.getBool(_kGuideHighlight) ?? true;
+  Future<void> setGuideHighlightPlaying(bool v) =>
+      _prefs.setBool(_kGuideHighlight, v);
+
+  /// Hidden channels and display names, as JSON keyed by profile id.
+  String? get channelCustomJson => _prefs.getString(_kChannelCustom);
+  Future<void> setChannelCustomJson(String v) =>
+      _prefs.setString(_kChannelCustom, v);
+
+  /// App language: 'auto' (follow the system) or a language tag such as 'es'.
+  /// One choice for the whole app, not per profile; included in backups.
+  String get language => _prefs.getString(_kLanguage) ?? 'auto';
+  Future<void> setLanguage(String v) => _prefs.setString(_kLanguage, v);
+
+  /// Text size multiplier on top of the system's: 0.85, 1.0, 1.15 or 1.3.
+  double get fontScale => _prefs.getDouble(_kFontScale) ?? 1.0;
+  Future<void> setFontScale(double v) => _prefs.setDouble(_kFontScale, v);
+
+  /// How see-through the player's panels and controls backdrop are.
+  String get overlayOpacity => _prefs.getString(_kOverlayOpacity) ?? 'normal';
+  Future<void> setOverlayOpacity(String v) =>
+      _prefs.setString(_kOverlayOpacity, v);
+
+  /// Days of TV guide kept ahead of now (1 to 14, default 5).
+  int get guideDaysAhead => _prefs.getInt(_kGuideDays) ?? 5;
+  Future<void> setGuideDaysAhead(int v) => _prefs.setInt(_kGuideDays, v);
+
+  /// Whether programme descriptions are stored (they are most of the guide's size).
+  bool get guideDescriptions => _prefs.getBool(_kGuideDescriptions) ?? true;
+  Future<void> setGuideDescriptions(bool v) =>
+      _prefs.setBool(_kGuideDescriptions, v);
+
+  /// Whether channels with no guide are matched to a guide by name
+  /// (Settings → Playlists & Guides → Extra Guides). On by default; it only does
+  /// anything once a guide is available to match against.
+  bool get smartGuideAssign => _prefs.getBool(_kSmartGuide) ?? true;
+  Future<void> setSmartGuideAssign(bool v) => _prefs.setBool(_kSmartGuide, v);
+
+  /// How strictly channels are matched to guides: 'explicit' (guide id only),
+  /// 'standard' (id or exact name) or 'optimistic' (also similar names).
+  String get guideMatchMode => _prefs.getString(_kGuideMatchMode) ?? 'standard';
+  Future<void> setGuideMatchMode(String v) =>
+      _prefs.setString(_kGuideMatchMode, v);
+
+  bool get startOnBoot => _prefs.getBool(_kStartOnBoot) ?? false;
+  Future<void> setStartOnBoot(bool v) => _prefs.setBool(_kStartOnBoot, v);
+  bool get startOnWake => _prefs.getBool(_kStartOnWake) ?? false;
+  Future<void> setStartOnWake(bool v) => _prefs.setBool(_kStartOnWake, v);
+
+  // Per-playlist guide status (Settings → Advanced → Guide Data); not backed up.
+  int? guideUpdatedMs(String sourceId) => _prefs.getInt('epg_ok_$sourceId');
+  int? guideProgrammeCount(String sourceId) => _prefs.getInt('epg_n_$sourceId');
+  String? guideError(String sourceId) => _prefs.getString('epg_err_$sourceId');
+  Future<void> setGuideStatus(String sourceId,
+      {int? updatedMs, int? count, String? error}) async {
+    if (updatedMs != null) {
+      await _prefs.setInt('epg_ok_$sourceId', updatedMs);
+      await _prefs.setInt('epg_n_$sourceId', count ?? 0);
+      await _prefs.remove('epg_err_$sourceId');
+    } else if (error != null) {
+      await _prefs.setString('epg_err_$sourceId', error);
+    }
+  }
+
+  Future<void> clearGuideStatus() async {
+    for (final k in _prefs.getKeys().toList()) {
+      if (k.startsWith('epg_ok_') || k.startsWith('epg_n_') || k.startsWith('epg_err_')) {
+        await _prefs.remove(k);
+      }
+    }
+  }
+
+  String get seekKeys => _prefs.getString(_kSeekKeys) ?? 'media';
+  Future<void> setSeekKeys(String v) => _prefs.setString(_kSeekKeys, v);
+
+  int get audioDelayMs => _prefs.getInt(_kAudioDelayMs) ?? 0;
+  Future<void> setAudioDelayMs(int v) => _prefs.setInt(_kAudioDelayMs, v);
+
+  bool get streamDetails => _prefs.getBool(_kStreamDetails) ?? true;
+  Future<void> setStreamDetails(bool v) => _prefs.setBool(_kStreamDetails, v);
+
+  /// Start the last watched channel when the app opens.
+  bool get lastChannelOnStart => _prefs.getBool(_kLastChannelOnStart) ?? false;
+  Future<void> setLastChannelOnStart(bool v) =>
+      _prefs.setBool(_kLastChannelOnStart, v);
 
   /// Player buffer size (Power User Tools); null = the default.
   String? get bufferPreset => _prefs.getString(_kBufferPreset);

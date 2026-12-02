@@ -5,6 +5,7 @@ import 'package:open_iptv/core/models/profile.dart';
 import 'package:open_iptv/core/services/category_order.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -14,22 +15,26 @@ const _uuid = Uuid();
 const _maxProfiles = 10;
 
 @Riverpod(keepAlive: true)
-ProfileService profileService(ProfileServiceRef ref) {
+ProfileService profileService(Ref ref) {
   final db = ref.watch(appDatabaseProvider);
   return ProfileService(
     db: db,
-    prefsGetter: () => ref.read(appPreferencesProvider).valueOrNull,
+    prefsGetter: () => ref.read(appPreferencesProvider).value,
+    // Favorites are cached on the active profile. Refreshing here (not in
+    // each screen after its await) means it still happens when the screen
+    // that toggled has already been closed.
+    onFavoritesChanged: () => ref.invalidate(activeProfileProvider),
   );
 }
 
 @Riverpod(keepAlive: true)
-Stream<List<Profile>> allProfiles(AllProfilesRef ref) {
+Stream<List<Profile>> allProfiles(Ref ref) {
   final db = ref.watch(appDatabaseProvider);
   return db.watchAllProfiles();
 }
 
 @Riverpod(keepAlive: true)
-Future<Profile?> activeProfile(ActiveProfileRef ref) async {
+Future<Profile?> activeProfile(Ref ref) async {
   final prefs = await ref.watch(appPreferencesProvider.future);
   final id = prefs.activeProfileId;
   if (id == null) return null;
@@ -38,7 +43,15 @@ Future<Profile?> activeProfile(ActiveProfileRef ref) async {
 }
 
 class ProfileService {
-  ProfileService({required this.db, this.prefsSnapshot, this.prefsGetter});
+  ProfileService({
+    required this.db,
+    this.prefsSnapshot,
+    this.prefsGetter,
+    this.onFavoritesChanged,
+  });
+
+  /// Called after a favorite is added or removed.
+  final void Function()? onFavoritesChanged;
 
   final AppDatabase db;
   final AppPreferences? prefsSnapshot;
@@ -173,6 +186,7 @@ class ProfileService {
     await db.upsertProfile(
       profile.copyWith(favoriteChannelIds: favs, updatedAt: DateTime.now()),
     );
+    onFavoritesChanged?.call();
   }
 
   Future<void> toggleFavoriteMovie(String profileId, String movieId) async {
@@ -187,6 +201,7 @@ class ProfileService {
     await db.upsertProfile(
       profile.copyWith(favoriteMovieIds: favs, updatedAt: DateTime.now()),
     );
+    onFavoritesChanged?.call();
   }
 
   Future<void> toggleFavoriteSeries(String profileId, String seriesId) async {
@@ -201,6 +216,7 @@ class ProfileService {
     await db.upsertProfile(
       profile.copyWith(favoriteSeriesIds: favs, updatedAt: DateTime.now()),
     );
+    onFavoritesChanged?.call();
   }
 
   Future<void> hideCategory(String profileId, String category) async {
@@ -258,6 +274,24 @@ class ProfileService {
     );
   }
 
+  /// Saves [arranged], the categories top to bottom as the user sees them,
+  /// as the profile's category order. Categories not in the list (hidden,
+  /// locked) keep their saved place after it.
+  Future<void> arrangeCategories(
+      String profileId, List<String> arranged) async {
+    final profile = await db.getProfileById(profileId);
+    if (profile == null) return;
+    await db.upsertProfile(
+      profile.copyWith(
+        categoryOrder: [
+          ...arranged,
+          ...profile.categoryOrder.where((c) => !arranged.contains(c)),
+        ],
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
   /// Back to the provider's category names and order.
   Future<void> resetCategoryCustomisation(String profileId) async {
     final profile = await db.getProfileById(profileId);
@@ -277,7 +311,7 @@ class ProfileService {
 
 // Provider for the AppDatabase — kept here to avoid circular imports.
 @Riverpod(keepAlive: true)
-AppDatabase appDatabase(AppDatabaseRef ref) {
+AppDatabase appDatabase(Ref ref) {
   return AppDatabase();
 }
 
@@ -285,4 +319,4 @@ AppDatabase appDatabase(AppDatabaseRef ref) {
 /// when only the id matters, so favorite toggles (which invalidate
 /// activeProfileProvider) don't rebuild or re-subscribe dependents.
 final activeProfileIdProvider = Provider<String?>(
-    (ref) => ref.watch(activeProfileProvider.select((a) => a.valueOrNull?.id)));
+    (ref) => ref.watch(activeProfileProvider.select((a) => a.value?.id)));

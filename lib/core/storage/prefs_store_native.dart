@@ -18,5 +18,11 @@ class PrefsStore {
   List<String>? getStringList(String key) => _p.getStringList(key);
   Future<void> setStringList(String key, List<String> value) =>
       _p.setStringList(key, value);
+  double? getDouble(String key) => _p.getDouble(key);
+  Future<void> setDouble(String key, double value) => _p.setDouble(key, value);
+  Set<String> getKeys() => _p.getKeys();
+
+  /// Re-reads values another isolate wrote (the background worker).
+  Future<void> reload() => _p.reload();
   Future<void> remove(String key) => _p.remove(key);
 }

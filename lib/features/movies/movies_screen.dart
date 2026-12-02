@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +29,7 @@ import 'package:open_iptv/shared/widgets/star_button.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/shared/utils/pull_refresh.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 
 // ---------------------------------------------------------------------------
 // Providers
@@ -54,7 +55,7 @@ final _moviesInProgressProvider = StreamProvider<List<Movie>>((ref) {
   final db = ref.watch(appDatabaseProvider);
   // Locked movies never show in history; hold everything back until the
   // lock settings are known.
-  final prefs = ref.watch(appPreferencesProvider).valueOrNull;
+  final prefs = ref.watch(appPreferencesProvider).value;
   if (profileId == null || prefs == null) return const Stream.empty();
   // Follow the active playlist, like the rest of the Movies tab.
   final sourceId = ref.watch(activeSourceIdProvider);
@@ -67,12 +68,15 @@ final _moviesInProgressProvider = StreamProvider<List<Movie>>((ref) {
 });
 
 Future<void> _refreshMovies(BuildContext context, WidgetRef ref) async {
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await refreshBrowsedPlaylists(
         context, ref, (manager, s) => manager.refreshMovies(s));
   } finally {
-    ref.invalidate(_allMoviesProvider);
-    await ref.read(_allMoviesProvider.future);
+    // The screen may have been left during a long refresh; using its ref
+    // then throws, so go through the app's container instead.
+    container.invalidate(_allMoviesProvider);
+    await container.read(_allMoviesProvider.future);
   }
 }
 
@@ -128,17 +132,17 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
     final moviesAsync = ref.watch(_allMoviesProvider);
     final inProgressAsync = ref.watch(_moviesInProgressProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final profileId = profile?.id;
 
     final sort = ref.watch(contentSortProvider);
     final posterView = ref.watch(homeLayoutMoviesProvider) != 'compact';
-    final parentalPrefs = ref.watch(appPreferencesProvider).valueOrNull;
+    final parentalPrefs = ref.watch(appPreferencesProvider).value;
     final sessionUnlocked = ref.watch(parentalSessionUnlockedProvider);
     return Scaffold(
       appBar: AppBar(
         leading: const AppLogo(),
-        title: const Text('Movies'),
+        title: Text(AppLocalizations.of(context).moviesTitle),
         actions: [
           HomeLayoutToggleAction(
             provider: homeLayoutMoviesProvider,
@@ -151,12 +155,12 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
       body: moviesAsync.when(
         loading: () => const SkeletonList(leadingSize: 28),
         error: (_, __) => ErrorStateView(
-          message: "Couldn't load movies. Try again.",
+          message: AppLocalizations.of(context).moviesLoadError,
           onRetry: () => _refreshMovies(context, ref),
         ),
         data: (all) {
           final isKid = profile?.isKidsProfile ?? false;
-          final inProgress = (inProgressAsync.valueOrNull ?? [])
+          final inProgress = (inProgressAsync.value ?? [])
               .where((m) => !isKid || !isAdultGenre(m.genre))
               .toList();
           final favIdSet = (profile?.favoriteMovieIds ?? []).toSet();
@@ -189,7 +193,7 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
                 if (inProgress.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _HorizontalPosterRow(
-                      title: 'Continue Watching',
+                      title: AppLocalizations.of(context).detailContinueWatching,
                       movies: inProgress,
                       profileId: profileId,
                       showProgress: true,
@@ -200,7 +204,7 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
                 if (favorites.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _HorizontalPosterRow(
-                      title: 'Favorites',
+                      title: AppLocalizations.of(context).detailFavorites,
                       movies: favorites,
                       profileId: profileId,
                       showProgress: false,
@@ -247,7 +251,7 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
       return [
         SliverToBoxAdapter(
           child: _HorizontalPosterRow(
-            title: 'All Movies',
+            title: AppLocalizations.of(context).moviesAll,
             movies: all.take(_railLength).toList(),
             profileId: profileId,
             showProgress: false,
@@ -301,7 +305,8 @@ class _MoviesScreenState extends ConsumerState<MoviesScreen> {
   }) {
     final genreCounts = buildGenreCounts(all, (m) => m.genre);
     return [
-      const SliverToBoxAdapter(child: RailHeader(title: 'Browse by Genre')),
+      SliverToBoxAdapter(
+          child: RailHeader(title: AppLocalizations.of(context).detailBrowseByGenre)),
       SliverToBoxAdapter(
         child: _GenreTileList(
           genres: genres.isEmpty ? ['All'] : genres,
@@ -343,7 +348,7 @@ class _MovieGenreScreenState extends ConsumerState<MovieGenreScreen> {
   Widget build(BuildContext context) {
     final moviesAsync = ref.watch(_allMoviesProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final columns = PlatformHelper.posterColumns(context);
     final sort = ref.watch(contentSortProvider);
     final viewMode = ref.watch(viewModeMoviesProvider);
@@ -351,7 +356,7 @@ class _MovieGenreScreenState extends ConsumerState<MovieGenreScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.genre == 'All'
-            ? 'All Movies'
+            ? AppLocalizations.of(context).moviesAll
             : context.displayName(widget.genre)),
         actions: [
           ViewModeToggleAction(
@@ -365,7 +370,7 @@ class _MovieGenreScreenState extends ConsumerState<MovieGenreScreen> {
       body: moviesAsync.when(
         loading: () => const SkeletonList(leadingSize: 48),
         error: (_, __) => ErrorStateView(
-          message: "Couldn't load movies. Try again.",
+          message: AppLocalizations.of(context).moviesLoadError,
           onRetry: () => _refreshMovies(context, ref),
         ),
         data: (all) {
@@ -379,10 +384,10 @@ class _MovieGenreScreenState extends ConsumerState<MovieGenreScreen> {
               key: ValueKey('${widget.genre}_${sort}_$viewMode'),
               slivers: [
                 if (filtered.isEmpty)
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     child: EmptyStateView(
                       icon: Icons.movie_outlined,
-                      message: 'No movies found.',
+                      message: AppLocalizations.of(context).moviesNoneFound,
                     ),
                   )
                 else if (viewMode == 'list')
@@ -459,7 +464,7 @@ class _GenreTileList extends StatelessWidget {
       children: [
         for (var i = 0; i < genres.length; i++)
           CategoryTile(
-            label: genres[i],
+            label: genres[i] == 'All' ? AppLocalizations.of(context).detailAllGenre : genres[i],
             count: movieCounts[genres[i]] ?? 0,
             icon: genres[i] == 'All'
                 ? Icons.movie_outlined
@@ -516,7 +521,7 @@ class _HorizontalPosterRow extends ConsumerWidget {
               ListTile(
                 autofocus: true,
                 leading: const Icon(Icons.star_border),
-                title: const Text('Remove from Favorites'),
+                title: Text(AppLocalizations.of(sheetContext).detailRemoveFromFavorites),
                 onTap: () async {
                   Navigator.pop(sheetContext);
                   if (profileId != null) {
@@ -532,11 +537,12 @@ class _HorizontalPosterRow extends ConsumerWidget {
                 autofocus: !isFavoritesRow,
                 leading: Icon(Icons.remove_circle_outline,
                     color: Theme.of(context).colorScheme.error),
-                title: const Text('Remove from Continue Watching'),
+                title: Text(
+                    AppLocalizations.of(sheetContext).detailRemoveFromContinueWatching),
                 onTap: () async {
                   Navigator.pop(sheetContext);
                   final profileId =
-                      ref.read(activeProfileProvider).valueOrNull?.id;
+                      ref.read(activeProfileProvider).value?.id;
                   if (profileId == null) return;
                   await ref
                       .read(appDatabaseProvider)
@@ -590,7 +596,7 @@ void _showMovieOptions(
   HapticFeedback.mediumImpact();
   final isFav = ref
           .read(activeProfileProvider)
-          .valueOrNull
+          .value
           ?.favoriteMovieIds
           .contains(movie.id) ??
       false;
@@ -604,7 +610,9 @@ void _showMovieOptions(
           ListTile(
             autofocus: true,
             leading: Icon(isFav ? Icons.star_border : Icons.star),
-            title: Text(isFav ? 'Remove from Favorites' : 'Add to Favorites'),
+            title: Text(isFav
+                ? AppLocalizations.of(context).detailRemoveFromFavorites
+                : AppLocalizations.of(context).detailAddToFavorites),
             onTap: () async {
               Navigator.pop(sheetContext);
               await ref
@@ -634,7 +642,7 @@ class _MovieListTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFav = ref.watch(activeProfileProvider.select(
-        (a) => a.valueOrNull?.favoriteMovieIds.contains(movie.id) ?? false));
+        (a) => a.value?.favoriteMovieIds.contains(movie.id) ?? false));
     void onTap() => context.push('/movies/${movie.id}');
     return TvFocusable(
       wrapsGesture: false,
@@ -667,7 +675,9 @@ class _MovieListTile extends ConsumerWidget {
                 : Theme.of(context).colorScheme.onSurfaceVariant,
             size: 20,
           ),
-          tooltip: isFav ? 'Remove from Favorites' : 'Add to Favorites',
+          tooltip: isFav
+              ? AppLocalizations.of(context).detailRemoveFromFavorites
+              : AppLocalizations.of(context).detailAddToFavorites,
           onPressed: profileId == null
               ? null
               : () async {
@@ -752,7 +762,7 @@ class _PosterCard extends ConsumerWidget {
             right: 4,
             child: StarButton(
               isFavorite: ref.watch(activeProfileProvider.select((a) =>
-                  a.valueOrNull?.favoriteMovieIds.contains(movie.id) ?? false)),
+                  a.value?.favoriteMovieIds.contains(movie.id) ?? false)),
               onTap: profileId == null
                   ? null
                   : () async {

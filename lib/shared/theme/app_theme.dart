@@ -1,6 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
+import 'package:open_iptv/shared/theme/light_look.dart';
+import 'package:open_iptv/shared/theme/retro_cable_theme.dart';
+import 'package:open_iptv/shared/theme/terminal_looks.dart';
+import 'package:open_iptv/shared/theme/theme_preset.dart';
 
 class AppTheme {
   AppTheme._();
@@ -63,6 +68,19 @@ class AppTheme {
     (label: 'Teal', color: Color(0xFF5AC8FA)),
   ];
 
+  /// The swatch's name in the app language, for the swatch at [index] of
+  /// [accentSwatches]. (The English `label` in the list is only a fallback.)
+  static String accentLabel(AppLocalizations l10n, int index) =>
+      switch (index) {
+        0 => l10n.settingsAccentBlue,
+        1 => l10n.settingsAccentPurple,
+        2 => l10n.settingsAccentPink,
+        3 => l10n.settingsAccentOrange,
+        4 => l10n.settingsAccentGreen,
+        5 => l10n.settingsAccentTeal,
+        _ => accentSwatches[index].label,
+      };
+
   // Public accessors so one-off screens (e.g. the setup wizard, which draws
   // its own gradient background before the app's theme is fully "committed")
   // can match the real palette instead of re-declaring their own hex values.
@@ -90,13 +108,25 @@ class AppTheme {
   // Dark theme (the app's only theme — see AppTheme.dark() usage in app.dart)
   // ---------------------------------------------------------------------------
 
-  static ThemeData dark([Color? accent]) {
+  /// The theme for a [ThemePreset] (#178), tinted with [accent] unless the
+  /// preset fixes its own colours.
+  static ThemeData forPreset(ThemePreset preset, [Color? accent]) =>
+      switch (preset) {
+        ThemePreset.retroCable => RetroCable.theme(),
+        ThemePreset.terminalGreen => TerminalLooks.green(),
+        ThemePreset.amber => TerminalLooks.amber(),
+        ThemePreset.light => LightLook.theme(accent),
+        ThemePreset.standard || ThemePreset.trueBlack => dark(accent, preset),
+      };
+
+  static ThemeData dark([Color? accent, ThemePreset preset = ThemePreset.standard]) {
     final primary = accent ?? defaultAccent;
+    final background = preset.background ?? _background;
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: fontFamily,
-      scaffoldBackgroundColor: _background,
+      scaffoldBackgroundColor: background,
       // Android's modern "fade forwards" route transition (the one Google's
       // own apps use) instead of the default zoom.
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -116,19 +146,19 @@ class AppTheme {
         outline: _outline,
         outlineVariant: _surfaceVariant,
         inverseSurface: _onBackground,
-        onInverseSurface: _background,
+        onInverseSurface: background,
         surfaceTint: Colors.transparent,
         error: _error,
         onError: onAccent(_error),
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: _background,
+      appBarTheme: AppBarTheme(
+        backgroundColor: background,
         foregroundColor: _onBackground,
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: _surface,
+        backgroundColor: preset.background ?? _surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         height: 72,

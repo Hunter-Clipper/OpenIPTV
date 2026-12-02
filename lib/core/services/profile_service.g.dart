@@ -6,71 +6,154 @@ part of 'profile_service.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$profileServiceHash() => r'b3592ba9db233f3e500dd80dd38bfbbef5c48474';
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
 
-/// See also [profileService].
 @ProviderFor(profileService)
-final profileServiceProvider = Provider<ProfileService>.internal(
-  profileService,
-  name: r'profileServiceProvider',
-  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-      ? null
-      : _$profileServiceHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final profileServiceProvider = ProfileServiceProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef ProfileServiceRef = ProviderRef<ProfileService>;
-String _$allProfilesHash() => r'6459a01309ddbc9c12c12471255782738a9240d4';
+final class ProfileServiceProvider
+    extends $FunctionalProvider<ProfileService, ProfileService, ProfileService>
+    with $Provider<ProfileService> {
+  ProfileServiceProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'profileServiceProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
 
-/// See also [allProfiles].
+  @override
+  String debugGetCreateSourceHash() => _$profileServiceHash();
+
+  @$internal
+  @override
+  $ProviderElement<ProfileService> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  ProfileService create(Ref ref) {
+    return profileService(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ProfileService value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ProfileService>(value),
+    );
+  }
+}
+
+String _$profileServiceHash() => r'53c3d48ff7a6456ef54af98540437e759cdb439c';
+
 @ProviderFor(allProfiles)
-final allProfilesProvider = StreamProvider<List<Profile>>.internal(
-  allProfiles,
-  name: r'allProfilesProvider',
-  debugGetCreateSourceHash:
-      const bool.fromEnvironment('dart.vm.product') ? null : _$allProfilesHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final allProfilesProvider = AllProfilesProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef AllProfilesRef = StreamProviderRef<List<Profile>>;
-String _$activeProfileHash() => r'eb22759cf2e92fdfc696da94e9a2e25d930fd364';
+final class AllProfilesProvider extends $FunctionalProvider<
+        AsyncValue<List<Profile>>, List<Profile>, Stream<List<Profile>>>
+    with $FutureModifier<List<Profile>>, $StreamProvider<List<Profile>> {
+  AllProfilesProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'allProfilesProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
 
-/// See also [activeProfile].
+  @override
+  String debugGetCreateSourceHash() => _$allProfilesHash();
+
+  @$internal
+  @override
+  $StreamProviderElement<List<Profile>> $createElement(
+          $ProviderPointer pointer) =>
+      $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<Profile>> create(Ref ref) {
+    return allProfiles(ref);
+  }
+}
+
+String _$allProfilesHash() => r'6d7316636a118f33b5ccf9fa8317fda73c3efc0f';
+
 @ProviderFor(activeProfile)
-final activeProfileProvider = FutureProvider<Profile?>.internal(
-  activeProfile,
-  name: r'activeProfileProvider',
-  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-      ? null
-      : _$activeProfileHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final activeProfileProvider = ActiveProfileProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef ActiveProfileRef = FutureProviderRef<Profile?>;
-String _$appDatabaseHash() => r'3d3a397d2ea952fc020fce0506793a5564e93530';
+final class ActiveProfileProvider extends $FunctionalProvider<
+        AsyncValue<Profile?>, Profile?, FutureOr<Profile?>>
+    with $FutureModifier<Profile?>, $FutureProvider<Profile?> {
+  ActiveProfileProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'activeProfileProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
 
-/// See also [appDatabase].
+  @override
+  String debugGetCreateSourceHash() => _$activeProfileHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<Profile?> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<Profile?> create(Ref ref) {
+    return activeProfile(ref);
+  }
+}
+
+String _$activeProfileHash() => r'006a0c046fadf4266b537a33af6f139a032b936f';
+
 @ProviderFor(appDatabase)
-final appDatabaseProvider = Provider<AppDatabase>.internal(
-  appDatabase,
-  name: r'appDatabaseProvider',
-  debugGetCreateSourceHash:
-      const bool.fromEnvironment('dart.vm.product') ? null : _$appDatabaseHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final appDatabaseProvider = AppDatabaseProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef AppDatabaseRef = ProviderRef<AppDatabase>;
-// ignore_for_file: type=lint
-// ignore_for_file: subtype_of_sealed_class, invalid_use_of_internal_member, invalid_use_of_visible_for_testing_member, deprecated_member_use_from_same_package
+final class AppDatabaseProvider
+    extends $FunctionalProvider<AppDatabase, AppDatabase, AppDatabase>
+    with $Provider<AppDatabase> {
+  AppDatabaseProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'appDatabaseProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$appDatabaseHash();
+
+  @$internal
+  @override
+  $ProviderElement<AppDatabase> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  AppDatabase create(Ref ref) {
+    return appDatabase(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AppDatabase value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AppDatabase>(value),
+    );
+  }
+}
+
+String _$appDatabaseHash() => r'8c69eb46d45206533c176c88a926608e79ca927d';

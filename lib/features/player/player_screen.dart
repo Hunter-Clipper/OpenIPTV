@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:open_iptv/shared/widgets/static_noise.dart';
+import 'package:open_iptv/shared/widgets/terminal_loading.dart';
+import 'package:open_iptv/shared/theme/guide_style.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -35,6 +39,7 @@ import 'package:open_iptv/shared/utils/format.dart';
 import 'package:open_iptv/shared/utils/browser_fullscreen.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/video_surface.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
 
@@ -122,6 +127,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _resumeDialogShown = false;
   // Start true so the overlay covers corrupt decoder warmup frames.
   bool _isBuffering = true;
+  // "Black screen while switching": covers the old picture the moment a
+  // channel change starts.
   StreamSubscription<NativeVideoPlayerState>? _stateSub;
   StreamSubscription<NativePlaybackError>? _errorSub;
   StreamSubscription<String>? _noticeSub;
@@ -328,25 +335,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // else reconnects now instead of waiting for the stall timer.
     _noticeSub = NativeVideoPlayer.outputNotices.listen((feature) {
       if (!mounted) return;
-      final what = feature == 'passthrough'
-          ? 'Surround sound passthrough'
-          : 'Tunneled playback';
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-          content: Text("$what didn't work on this device, so it was "
-              'switched off. You can try it again in Power User Tools.')));
+      final l10n = AppLocalizations.of(context);
+      final text = switch (feature) {
+        'audioDelay' => l10n.playerNoticeAudioDelay,
+        'passthrough' => l10n.playerNoticePassthrough,
+        _ => l10n.playerNoticeTunneled,
+      };
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
     });
     _errorSub = _playbackService.errorStream.listen((e) {
       if (!mounted || _casting) return;
       if (e.isPermanent) {
+        final l10n = AppLocalizations.of(context);
         setState(() {
           _playbackFailed = true;
           _isRecovering = false;
           _isBuffering = true;
           _errorMessage = e.httpStatus == 401 || e.httpStatus == 403
-              ? "Your provider didn't allow this stream."
+              ? l10n.playerErrorProviderRefused
               : _isChannelPlayback
-                  ? "This channel isn't available from your provider right now."
-                  : "This title isn't available from your provider right now.";
+                  ? l10n.playerErrorChannelProvider
+                  : l10n.playerErrorTitleProvider;
         });
       } else if (!_reconnecting && !_playbackGaveUp) {
         _applyWatchdog(_watchdog.onError(DateTime.now()));
@@ -568,12 +578,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   Future<void> _onLiveRewind() async {
     if (_liveDvrActive) return;
+    final step = Duration(seconds: ref.read(skipSecondsProvider));
     if (_liveHasCatchup) {
-      await _enterLiveDvr(initialRewind: const Duration(seconds: 10));
+      await _enterLiveDvr(initialRewind: step);
       return;
     }
     if (_liveOffset >= _maxLocalBuffer) return;
-    const step = Duration(seconds: 10);
     await _playbackService.seekRelative(-step);
     _liveOffset = (_liveOffset + step) > _maxLocalBuffer
         ? _maxLocalBuffer
@@ -584,7 +594,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _onLiveForward() async {
     if (_liveDvrActive) return;
     if (_liveOffset <= Duration.zero) return;
-    const step = Duration(seconds: 10);
+    final step = Duration(seconds: ref.read(skipSecondsProvider));
     if (_liveOffset <= step) {
       await _goLiveLocal();
       return;
@@ -678,7 +688,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _changeChannel(int delta) async {
     final channel = _liveChannel;
     if (channel == null) return;
-    final channels = ref.read(allChannelsProvider).valueOrNull;
+    final channels = ref.read(allChannelsProvider).value;
     if (channels == null || channels.isEmpty) return;
     final index = channels.indexWhere((c) => c.id == channel.id);
     if (index == -1) return;
@@ -850,6 +860,27 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (handled) return KeyEventResult.handled;
     }
 
+    // Seeking from the remote while the controls are hidden: the rewind /
+    // fast-forward keys always, plus the arrow pair chosen in Settings →
+    // Player → Remote Seek Keys (catch-up and movies only: on live TV the
+    // arrows change channel and open the list).
+    if (node.hasPrimaryFocus && !_isPlainLive && !_playbackGaveUp) {
+      final mode = ref.read(seekKeysProvider);
+      final back = key == LogicalKeyboardKey.mediaRewind ||
+          (mode == 'leftRight' && key == LogicalKeyboardKey.arrowLeft) ||
+          (mode == 'upDown' && key == LogicalKeyboardKey.arrowDown);
+      final forward = key == LogicalKeyboardKey.mediaFastForward ||
+          (mode == 'leftRight' && key == LogicalKeyboardKey.arrowRight) ||
+          (mode == 'upDown' && key == LogicalKeyboardKey.arrowUp);
+      if (back || forward) {
+        final step = Duration(seconds: ref.read(skipSecondsProvider));
+        unawaited(_playbackService.seekRelative(back ? -step : step));
+        // Show the bar so the jump is visible.
+        _showControls();
+        return KeyEventResult.handled;
+      }
+    }
+
     if (!_isChannelPlayback) return KeyEventResult.ignored;
     // With the controls hidden, Right (or the remote's Guide/Info key)
     // brings up the channel list.
@@ -1005,9 +1036,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // app's own screens through the media session — notification, lock
   // screen, Android Auto — and the cast receiver, which can't apply the
   // setting themselves, so it's cleaned here.
-  String get _shownTitle => ref.read(cleanNamesProvider)
+  String get _shownTitle => _customTitle ?? (ref.read(cleanNamesProvider)
       ? cleanDisplayName(widget.title)
-      : widget.title;
+      : widget.title);
+
+  // A channel's own name, when the user gave it one (hold OK → Rename).
+  String? get _customTitle => widget.contentType == 'live' &&
+          widget.contentId != null
+      ? ref.read(channelCustomProvider).names[widget.contentId]
+      : null;
+
+  // The channel name for the on-screen controls.
+  String get _titleForControls => _customTitle ?? widget.title;
 
   // Opening while a cast device is connected plays straight there.
   Future<void> _playOrCast(Duration? start) async {
@@ -1046,9 +1086,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
-  String _castFailedMessage(CastStatus s) =>
-      "This ${_isChannelPlayback ? 'channel' : 'title'} can't be played on "
-      "${s.device ?? 'this device'}. Stop casting to watch it here.";
+  String _castFailedMessage(CastStatus s) {
+    final l10n = AppLocalizations.of(context);
+    final device = s.device ?? l10n.castThisDevice;
+    return _isChannelPlayback
+        ? l10n.castFailedChannel(device)
+        : l10n.castFailedTitle(device);
+  }
 
   Future<void> _startCasting(Duration? start) async {
     setState(() {
@@ -1146,16 +1190,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Resume Watching?'),
-        content: Text('Continue from ${formatClock(position)}?'),
+        title: Text(AppLocalizations.of(ctx).playerResumeTitle),
+        content: Text(
+            AppLocalizations.of(ctx).playerResumeBody(formatClock(position))),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Start Over'),
+            child: Text(AppLocalizations.of(ctx).playerStartOver),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Resume'),
+            child: Text(AppLocalizations.of(ctx).playerResume),
           ),
         ],
       ),
@@ -1252,7 +1297,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _resetHideTimer() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 4), () {
+    _hideTimer = Timer(Duration(seconds: ref.read(panelTimeoutProvider)), () {
       if (!mounted) return;
       // The mouse is resting on a button or the seek bar: keep the controls.
       if (kIsWeb && playerControlsHover.value > 0) {
@@ -1383,7 +1428,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final castAvailable = ref.watch(
-        castStatusProvider.select((a) => a.valueOrNull?.available ?? false));
+        castStatusProvider.select((a) => a.value?.available ?? false));
     final inPip = ref.watch(pipActiveProvider);
     final added = _multiAdded;
     final main = _liveChannel;
@@ -1403,7 +1448,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             firstAdded: added,
             mainLoading: _isBuffering && !_playbackGaveUp,
             mainMessage: _playbackGaveUp
-                ? (_errorMessage ?? "This channel isn't available right now.")
+                ? (_errorMessage ??
+                    AppLocalizations.of(context).playerChannelUnavailableNow)
                 : null,
             onSwapMain: _playOnMain,
             onRemoveMain: _parkMain,
@@ -1446,8 +1492,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           onKeyEvent: _handleKeyEvent,
           child: _wrapMouse(Semantics(
             button: true,
-            label: 'Video',
-            hint: 'Double tap to show or hide the playback controls',
+            label: AppLocalizations.of(context).playerVideoSemantics,
+            hint: AppLocalizations.of(context).playerVideoSemanticsHint,
             child: GestureDetector(
             onTap: _onTap,
             // Swipe left (from anywhere) for the channel list on Live TV.
@@ -1470,6 +1516,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     fit: StackFit.expand,
                     children: [
                 _buildCueOverlay(),
+                // Retro Cable: fake static while a channel tunes in.
+                if (_isBuffering &&
+                    !_watchdog.everPlayed &&
+                    !_playbackGaveUp &&
+                    Theme.of(context).extension<GuideStyle>()?.retroFlair ==
+                        true)
+                  const IgnorePointer(child: StaticNoise()),
+                // Terminal green: console output while a channel tunes in.
+                if (_isBuffering &&
+                    !_watchdog.everPlayed &&
+                    !_playbackGaveUp &&
+                    Theme.of(context).extension<GuideStyle>()?.ownLoader ==
+                        true)
+                  IgnorePointer(
+                    child: TuningScreen(name: context.displayName(_titleForControls)),
+                  ),
                 // Buffering / recovery overlay.
                 AnimatedOpacity(
                   opacity: _isBuffering ? 1.0 : 0.0,
@@ -1482,11 +1544,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       // stays visible, dimmed.
                       color: _watchdog.everPlayed && !_playbackGaveUp
                           ? Colors.black54
-                          : Colors.black,
+                          : (Theme.of(context)
+                                      .extension<GuideStyle>()
+                                      ?.retroFlair ==
+                                  true
+                              ? Colors.transparent
+                              : Theme.of(context)
+                                          .extension<GuideStyle>()
+                                          ?.ownLoader ==
+                                      true &&
+                                  !_watchdog.everPlayed
+                              ? Colors.transparent
+                              : Colors.black),
                       child: Center(
                         child: _playbackGaveUp
                             ? _ErrorOverlay(
-                                title: widget.title,
+                                title: _titleForControls,
                                 message: _errorMessage,
                                 onBack: () => context.pop(),
                                 onChannels: _isChannelPlayback &&
@@ -1505,15 +1578,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                 },
                               )
                             : _LoadingView(
+                                quiet: !_watchdog.everPlayed &&
+                                    Theme.of(context)
+                                            .extension<GuideStyle>()
+                                            ?.ownLoader ==
+                                        true,
                                 // The controls already show the title and a
                                 // spinner on the play button.
                                 visible: !_controlsVisible,
-                                title: widget.title,
+                                title: _titleForControls,
                                 status: _isRecovering
                                     ? _watchdog.everPlayed
-                                        ? 'Reconnecting…'
-                                        : 'Reconnecting… (${_watchdog.attempts} '
-                                            'of ${_watchdog.maxAttemptsBeforePlaying})'
+                                        ? AppLocalizations.of(context)
+                                            .playerReconnecting
+                                        : AppLocalizations.of(context)
+                                            .playerReconnectingAttempt(
+                                                _watchdog.attempts,
+                                                _watchdog
+                                                    .maxAttemptsBeforePlaying)
                                     : null,
                               ),
                       ),
@@ -1602,13 +1684,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     final tv = PlatformHelper.isTV(context);
                     final always = ref.watch(playerClockAlwaysProvider);
                     final m = PlayerMetrics.of(context);
+                    // A themed look carries the clock in its banner; only
+                    // the "Always on" clock stays in the corner.
+                    final inBanner =
+                        Theme.of(context).extension<GuideStyle>() != null;
                     return Positioned(
                       top: tv ? m.tvEdge * 0.6 : 16,
                       right: tv ? m.tvEdge : 20,
                       child: IgnorePointer(
                         child: AnimatedOpacity(
-                          opacity:
-                              always || (tv && _showOverlayControls) ? 1 : 0,
+                          opacity: always ||
+                                  (tv && _showOverlayControls && !inBanner)
+                              ? 1
+                              : 0,
                           duration: motionDuration(const Duration(milliseconds: 250)),
                           child: PlayerClock(fontSize: tv ? 20 : 15),
                         ),
@@ -1625,7 +1713,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 if (_casting)
                   Positioned.fill(
                     child: CastRemoteView(
-                      title: widget.title,
+                      title: _titleForControls,
                       subtitle: _castSubtitle,
                       isLive: _isPlainLive,
                       message: _castMessage,
@@ -1733,7 +1821,7 @@ class _UpNextBannerState extends State<_UpNextBanner> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Up next',
+                    Text(AppLocalizations.of(context).playerUpNext,
                         style: theme.textTheme.labelLarge!
                             .copyWith(color: scheme.primary)),
                     const SizedBox(height: 4),
@@ -1777,7 +1865,7 @@ class _UpNextBannerState extends State<_UpNextBanner> {
                                   ],
                                 ),
                               ),
-                              label: const Text('Play now'),
+                              label: Text(AppLocalizations.of(context).playerPlayNow),
                             ),
                           ),
                         ),
@@ -1786,7 +1874,7 @@ class _UpNextBannerState extends State<_UpNextBanner> {
                           onTap: widget.onDismiss,
                           builder: (onTap) => TextButton(
                             onPressed: onTap,
-                            child: const Text('Cancel'),
+                            child: Text(AppLocalizations.of(context).commonCancel),
                           ),
                         ),
                       ],
@@ -1805,7 +1893,15 @@ class _UpNextBannerState extends State<_UpNextBanner> {
 // ---------------------------------------------------------------------------
 
 class _LoadingView extends StatelessWidget {
-  const _LoadingView({required this.title, this.status, this.visible = true});
+  const _LoadingView(
+      {required this.title,
+      this.status,
+      this.visible = true,
+      this.quiet = false});
+
+  /// The look draws its own tuning screen: no spinner or title here, only a
+  /// reconnect status.
+  final bool quiet;
 
   final bool visible;
   final String title;
@@ -1815,6 +1911,62 @@ class _LoadingView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final look = theme.extension<GuideStyle>();
+    if (quiet && look != null) {
+      if (status == null) return const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black,
+          border: Border.all(color: look.nowColor),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(status!,
+              style: TextStyle(color: look.titleColor, fontSize: 16)),
+        ),
+      );
+    }
+    if (look != null && look.retroFlair) {
+      // Over the static: a solid cream name block, like a station card.
+      return AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: motionDuration(const Duration(milliseconds: 200)),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.channelColumn,
+            border: Border.all(color: look.nowColor, width: 3),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    context.displayName(title).toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: look.channelText,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (status != null)
+                    Text(status!,
+                        style: TextStyle(
+                            color: look.channelText.withValues(alpha: 0.7),
+                            fontSize: 16)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: motionDuration(const Duration(milliseconds: 200)),
@@ -1929,7 +2081,7 @@ class _ErrorOverlayState extends State<_ErrorOverlay> {
             ),
             const SizedBox(height: 18),
             Text(
-              message ?? "This stream isn't playing right now",
+              message ?? AppLocalizations.of(context).playerStreamNotPlaying,
               textAlign: TextAlign.center,
               style: theme.textTheme.titleLarge!
                   .copyWith(color: Colors.white, fontWeight: FontWeight.w600),
@@ -1956,7 +2108,7 @@ class _ErrorOverlayState extends State<_ErrorOverlay> {
                     onPressed: onTap,
                     style: FilledButton.styleFrom(shape: const StadiumBorder()),
                     icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Try again'),
+                    label: Text(AppLocalizations.of(context).playerTryAgain),
                   ),
                 ),
                 if (onChannels != null)
@@ -1966,7 +2118,7 @@ class _ErrorOverlayState extends State<_ErrorOverlay> {
                       onPressed: onTap,
                       style: _outlined,
                       icon: const Icon(Icons.format_list_bulleted_rounded),
-                      label: const Text('Channels'),
+                      label: Text(AppLocalizations.of(context).playerChannels),
                     ),
                   ),
                 TvActivatable(
@@ -1975,7 +2127,7 @@ class _ErrorOverlayState extends State<_ErrorOverlay> {
                     onPressed: onTap,
                     style: _outlined,
                     icon: const Icon(Icons.arrow_back_rounded),
-                    label: const Text('Go back'),
+                    label: Text(AppLocalizations.of(context).playerGoBack),
                   ),
                 ),
               ],

@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:open_iptv/core/services/epg_service.dart';
+import 'package:open_iptv/core/services/guide_assignment_service.dart';
 import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/db_encryption.dart' if (dart.library.html) 'package:open_iptv/core/storage/db_encryption_stub.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/features/reminders/programme_reminders.dart';
+import 'package:open_iptv/features/sports/sports_reminders.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:workmanager/workmanager.dart';
@@ -19,6 +22,46 @@ const _kNotificationChannelDescription =
 
 final FlutterLocalNotificationsPlugin _notifications =
     FlutterLocalNotificationsPlugin();
+
+const _kBgState = 'bg_refresh_state';
+const _kBgStamp = 'bg_refresh_stamp';
+
+/// What the background refresh is doing, as the app sees it.
+enum BackgroundRefreshPhase { idle, running, done, problem }
+
+/// A snapshot of the background refresh. [stamp] changes with every
+/// change of [phase], so the app can tell a new run from one it already
+/// announced.
+class BackgroundRefreshStatus {
+  const BackgroundRefreshStatus(this.phase, this.stamp);
+  final BackgroundRefreshPhase phase;
+  final int stamp;
+}
+
+/// The worker runs in its own isolate, so it can't show a toast itself: it
+/// leaves its state in shared preferences and the open app reads it (see
+/// [readBackgroundRefreshStatus]).
+Future<void> _setBgState(PrefsStore p, BackgroundRefreshPhase phase) async {
+  await p.setString(_kBgState, phase.name);
+  await p.setInt(_kBgStamp, DateTime.now().millisecondsSinceEpoch);
+}
+
+/// Reads the background refresh state written by the worker isolate.
+/// A "running" mark older than 30 minutes is a worker that died: idle.
+Future<BackgroundRefreshStatus> readBackgroundRefreshStatus() async {
+  final p = await PrefsStore.open();
+  await p.reload();
+  final name = p.getString(_kBgState);
+  final stamp = p.getInt(_kBgStamp) ?? 0;
+  var phase = BackgroundRefreshPhase.values.firstWhere(
+      (v) => v.name == name,
+      orElse: () => BackgroundRefreshPhase.idle);
+  if (phase == BackgroundRefreshPhase.running &&
+      DateTime.now().millisecondsSinceEpoch - stamp > 30 * 60 * 1000) {
+    phase = BackgroundRefreshPhase.idle;
+  }
+  return BackgroundRefreshStatus(phase, stamp);
+}
 
 // ---------------------------------------------------------------------------
 // App-side (main isolate) setup — call once at startup.
@@ -35,7 +78,7 @@ Future<void> _initNotifications() async {
   const androidSettings =
       AndroidInitializationSettings('@drawable/ic_stat_open_iptv');
   const settings = InitializationSettings(android: androidSettings);
-  await _notifications.initialize(settings);
+  await _notifications.initialize(settings: settings);
 
   const channel = AndroidNotificationChannel(
     _kNotificationChannelId,
@@ -117,6 +160,9 @@ Future<void> requestBatteryOptimizationExemption() async {
 void autoRefreshCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
+    // The same dispatcher serves the Sports kickoff reminders.
+    if (task == kSportsReminderTask) return runSportsReminderCheck();
+    if (task == kProgrammeReminderTask) return runProgrammeReminderCheck();
 
     final db = AppDatabase.background();
     final epgService = EpgService(db: db);
@@ -138,14 +184,31 @@ void autoRefreshCallbackDispatcher() {
       return false;
     }
     final results = <SourceRefreshResult>[];
+    final sp = await PrefsStore.open();
+    if (sources.isNotEmpty) {
+      await _setBgState(sp, BackgroundRefreshPhase.running);
+    }
     try {
       for (final source in sources) {
         results.add(await sourceManager.refreshSourceConcurrent(source));
       }
     } catch (e) {
       // Unexpected error during refresh — close DB and return false for retry.
+      await _setBgState(sp, BackgroundRefreshPhase.problem);
       await db.close();
       return false;
+    }
+    // Extra guides and smart links (never blocks or fails the refresh).
+    try {
+      await GuideAssignmentService(db: db).sync();
+    } catch (_) {}
+
+    if (results.isNotEmpty) {
+      await _setBgState(
+          sp,
+          results.every((r) => r.succeeded)
+              ? BackgroundRefreshPhase.done
+              : BackgroundRefreshPhase.problem);
     }
 
     if (prefs.refreshNotificationsEnabled) {
@@ -174,12 +237,12 @@ Future<void> _showRefreshNotification(List<SourceRefreshResult> results) async {
 
   if (failed.isEmpty) {
     await _notifications.show(
-      0,
-      'Playlists updated',
-      results.length == 1
+      id: 0,
+      title: 'Playlists updated',
+      body: results.length == 1
           ? '${results.first.nickname} refreshed.'
           : 'All ${results.length} playlists refreshed.',
-      details,
+      notificationDetails: details,
     );
     return;
   }
@@ -187,11 +250,11 @@ Future<void> _showRefreshNotification(List<SourceRefreshResult> results) async {
   final okCount = results.length - failed.length;
   final failedNames = failed.map((r) => r.nickname).join(', ');
   await _notifications.show(
-    0,
-    'Playlist refresh had problems',
-    results.length == 1
+    id: 0,
+    title: 'Playlist refresh had problems',
+    body: results.length == 1
         ? '${failed.first.nickname} failed to refresh — check the source in Settings.'
         : '$okCount of ${results.length} playlists refreshed. Failed: $failedNames.',
-    details,
+    notificationDetails: details,
   );
 }
