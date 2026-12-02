@@ -54,6 +54,14 @@ void main() {
     expect(await order(), ['C', 'A', 'B']);
   });
 
+  test('arrange saves the whole list and keeps unseen categories after it',
+      () async {
+    await service.moveCategory(profileId, ['A', 'B', 'Hid'], 'B', -1);
+    expect(await order(), ['B', 'A', 'Hid']);
+    await service.arrangeCategories(profileId, ['C', 'A', 'B']);
+    expect(await order(), ['C', 'A', 'B', 'Hid']);
+  });
+
   test('reset clears names and order but not hidden categories', () async {
     await service.hideCategory(profileId, 'Hidden');
     await service.renameCategory(profileId, 'A', 'Aye');

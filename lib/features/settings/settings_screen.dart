@@ -621,6 +621,13 @@ class SettingsScreen extends ConsumerWidget {
             accent: Theme.of(context).colorScheme.primary),
       ),
     _NavTile(
+      leading: const Icon(Icons.low_priority_rounded),
+      title: 'Arrange Categories',
+      subtitle: Text('Put categories in your own order',
+          style: theme.textTheme.bodySmall),
+      onTap: () => context.push('/settings/arrange-categories'),
+    ),
+    _NavTile(
       leading: const Icon(Icons.swap_vert_rounded),
       title: 'Arrange Channels',
       subtitle: Text('Put channels in your own order',
