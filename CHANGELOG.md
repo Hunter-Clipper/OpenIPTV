@@ -5,6 +5,10 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+## 0.18.1 — 2026-12-02
+
+**Smoother lists on the TV, and safer updates.** A small release that fixes how the remote behaves in lists and makes sure updates only come from the official project.
+
 **Changed**
 - **Updates only come from the official project.** The updater and its download mirror are now tied to the official app. A renamed copy of the code built by someone else is no longer offered OpenIPTV's updates, and a build that sets its own update address downloads only from that address. Nothing changes for the app you install from this project's Releases page. The README also now says plainly that forks and rebrands are not affiliated with OpenIPTV.
 
