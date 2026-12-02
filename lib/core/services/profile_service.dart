@@ -274,6 +274,24 @@ class ProfileService {
     );
   }
 
+  /// Saves [arranged], the categories top to bottom as the user sees them,
+  /// as the profile's category order. Categories not in the list (hidden,
+  /// locked) keep their saved place after it.
+  Future<void> arrangeCategories(
+      String profileId, List<String> arranged) async {
+    final profile = await db.getProfileById(profileId);
+    if (profile == null) return;
+    await db.upsertProfile(
+      profile.copyWith(
+        categoryOrder: [
+          ...arranged,
+          ...profile.categoryOrder.where((c) => !arranged.contains(c)),
+        ],
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
   /// Back to the provider's category names and order.
   Future<void> resetCategoryCustomisation(String profileId) async {
     final profile = await db.getProfileById(profileId);
