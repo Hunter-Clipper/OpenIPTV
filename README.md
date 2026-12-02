@@ -119,8 +119,8 @@
 | 2 | Android TV / Fire TV | ✅ Beta — [latest release](https://github.com/Hunter-Clipper/OpenIPTV/releases/latest) |
 | 3 | iOS + iPadOS | 📋 Planned |
 | 4 | Apple TV | 📋 Planned |
-| 5 | Windows + macOS | 🚧 Work In Progress |
-| 6 | Web browser | 🚧 Work In Progress |
+| 5 | macOS | 📋 Planned |
+| 6 | Windows/Web browser | 🚧 Work In Progress |
 
 **Next up:** promoting a profile to admin, and deep links. Plans for the other platforms: [iOS](https://github.com/Hunter-Clipper/OpenIPTV/pull/42), [Windows](https://github.com/Hunter-Clipper/OpenIPTV/pull/43) and [web](https://github.com/Hunter-Clipper/OpenIPTV/pull/45).
 
