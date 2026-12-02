@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_iptv/shared/widgets/friendly_error_widget.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -32,6 +33,8 @@ void main() async {
   // the browser's bar, so Back / Forward step through them.
   GoRouter.optionURLReflectsImperativeAPIs = true;
   WidgetsFlutterBinding.ensureInitialized();
+  // A calm placeholder instead of the grey box when a widget fails to build.
+  installFriendlyErrorWidget();
   // Optional anonymous crash reports (#150); records nothing unless the user
   // turned them on.
   Telemetry.install();
@@ -60,7 +63,9 @@ void main() async {
   // PlaybackService singleton can be handed to audio_service before runApp —
   // the Now Playing notification must mirror the exact Player instance the
   // rest of the app plays through, not a separate one.
-  final container = ProviderContainer();
+  // Riverpod 3 retries a failed provider on its own; the app has always shown
+  // the error and let the user try again, so keep that.
+  final container = ProviderContainer(retry: (retryCount, error) => null);
   if (!kIsWeb) await initNowPlayingService(container.read(playbackServiceProvider));
   // Android Auto's browse tree reads the same data, profile and playlist
   // as the app (the car may start the app without its screen — see

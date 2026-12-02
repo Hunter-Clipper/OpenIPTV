@@ -46,6 +46,10 @@ import io.flutter.view.TextureRegistry
  * with Flutter (including PiP) since it's just a GPU texture, no view
  * hierarchy overlay.
  */
+// Live buffer of an extra multi-view tile (#164), milliseconds.
+private const val TILE_MIN_BUFFER_MS = 8_000
+private const val TILE_MAX_BUFFER_MS = 15_000
+
 class NativeVideoPlayer(
     context: Context,
     private val texture: TextureRegistry.SurfaceTextureEntry,
@@ -84,6 +88,9 @@ class NativeVideoPlayer(
     // Multi-view (#52) moves it between tiles; the TV guide preview starts
     // without it.
     private var audible = audioFocus
+    // True while multi-view has this player's audio track switched off.
+    // Declared before the player is built: the first applyAudible runs then.
+    private var audioSwitchedOff = false
     // Only the app's main player ever holds audio focus. Multi-view's other
     // tiles are made audible by volume alone: with several players asking
     // for focus, a late request from one tile took it from the audible one,
@@ -175,8 +182,68 @@ class NativeVideoPlayer(
         onCarScreen = carSurface != null,
         onLayer = layerSurface != null && output === layerSurface,
         speedIsNormal = speed == 1f,
+        audioDelayed = audioDelayMs != 0,
         liveStream = liveStream,
     )
+
+    // Lip-sync shift (Settings → player menu); only the heard player has one.
+    private val audioDelay: AudioDelayProcessor? = if (ownsFocus) AudioDelayProcessor() else null
+
+    private var audioDelayMs = 0
+
+    fun setAudioDelay(ms: Int) {
+        val wasDelayed = audioDelayMs != 0
+        audioDelayMs = ms
+        audioDelay?.setDelayMs(ms)
+        // Passthrough and tunneling skip audio processors: switch to plain
+        // output while a shift is set (and back when it returns to zero).
+        if (wasDelayed != (ms != 0)) refreshOutput()
+    }
+
+    // Safety net for the audio path (passthrough, the lip-sync shift): if the
+    // sound can't start, or the sink reports an error, drop that feature and
+    // carry on with plain sound, with a notice. Silent failures are caught by
+    // checking that the audio clock really starts moving.
+    private var audioAdvanced = false
+
+    private val audioSafety = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioPositionAdvancing(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            playoutStartSystemTimeMs: Long,
+        ) { audioAdvanced = true }
+
+        override fun onAudioSinkError(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            audioSinkError: Exception,
+        ) {
+            android.util.Log.w("OTV-video", "audio sink error: $audioSinkError")
+            audioPathFailed("sink error")
+        }
+    }
+
+    private val silentAudioCheck = Runnable {
+        val special = builtOutput.passthrough != OutputModes.Pass.PCM || audioDelayMs != 0
+        if (special && !audioAdvanced && playingAudioFormat() != null &&
+            exoPlayer.playbackState == Player.STATE_READY && exoPlayer.playWhenReady) {
+            audioPathFailed("no sound after 6 s")
+        }
+    }
+
+    /** The audio path misbehaved: remove the lip-sync shift first, else passthrough. */
+    private fun audioPathFailed(why: String) {
+        val feature = when {
+            audioDelayMs != 0 -> "audioDelay"
+            builtOutput.passthrough != OutputModes.Pass.PCM -> "passthrough"
+            else -> return
+        }
+        android.util.Log.w("OTV-video", "$feature: $why, switching it off")
+        if (feature == "audioDelay") setAudioDelay(0)
+        else { OutputModes.markPassthroughBroken(); refreshOutput() }
+        eventSink?.success(mapOf("type" to "outputNotice", "feature" to feature))
+    }
+
+    private var cadenceListener: androidx.media3.exoplayer.video.VideoFrameMetadataListener? = null
+    private var frameProbe = FrameRateProbe()
 
     var exoPlayer: ExoPlayer = buildPlayer(context, bufferPreset, builtOutput)
         private set
@@ -186,16 +253,21 @@ class NativeVideoPlayer(
         selector.parameters = selector.buildUponParameters()
             .setTunnelingEnabled(out.tunneling)
             .build()
-        return ExoPlayer.Builder(context, OutputModes.Factory(context, out.passthrough))
+        return ExoPlayer.Builder(context, OutputModes.Factory(context, out.passthrough, audioDelay) { frameProbe.onPresentationTime(it) })
             .setTrackSelector(selector)
             .setLoadControl(loadControlFor(preset))
             .build()
             .also {
                 applyAudible(it, audible)
                 it.addAnalyticsListener(AudioPathLog(if (audible) "main" else "aux", out))
+                it.addAnalyticsListener(audioSafety)
                 // Decoder / frame-timing logging (#157): TVs only, so phones
                 // run exactly the player they always did.
                 if (EngineChannels.isTelevision(context)) attachDiagnostics(it)
+                // Frame rate for the stream-details badge (measured, since many
+                // live streams don't announce one); passes on to the cadence log.
+                frameProbe = FrameRateProbe(cadenceListener)
+                it.setVideoFrameMetadataListener(frameProbe)
             }
     }
 
@@ -203,7 +275,7 @@ class NativeVideoPlayer(
         val tag = if (audible) "main" else "aux"
         player.addAnalyticsListener(VideoDiagnostics(tag))
         val cadence = FrameCadence(tag)
-        player.setVideoFrameMetadataListener(cadence)
+        cadenceListener = cadence
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onVideoDecoderInitialized(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
@@ -225,6 +297,17 @@ class NativeVideoPlayer(
 
     private fun applyAudible(player: ExoPlayer, on: Boolean) {
         player.volume = if (on) 1f else 0f
+        // A muted multi-view tile doesn't decode or play its sound at all
+        // (#164): less CPU and no audio output per tile. The heard tile
+        // switches it back on, and so does leaving multi-view (the flag is
+        // checked first: multi-view is already off by then).
+        if (isMultiViewTile() || OutputModes.multiViewActive || audioSwitchedOff) {
+            audioSwitchedOff = !on
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on)
+                .build()
+        }
         // Declared as media audio and holding audio focus, like any
         // media app: Android Auto only opens the car's media audio
         // channel for the app that holds focus (without it the car
@@ -255,10 +338,21 @@ class NativeVideoPlayer(
                 2_000,
             )
         }
+        // Multi-view tiles (#164): several players at once, so each keeps a
+        // short live buffer (a few seconds is plenty for live TV) instead of
+        // up to 50 s of video apiece on a TV with 2 GB. "Smooth" is the
+        // user's choice of a bigger cushion, so it is left alone.
+        val tile = isMultiViewTile() && preset != "smooth"
         return DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minMs, maxMs, startMs, rebufferMs)
+            .setBufferDurationsMs(
+                if (tile) minOf(minMs, TILE_MIN_BUFFER_MS) else minMs,
+                if (tile) minOf(maxMs, TILE_MAX_BUFFER_MS) else maxMs,
+                startMs, rebufferMs)
             .build()
     }
+
+    // An extra multi-view tile: not the main player (which owns audio focus).
+    private fun isMultiViewTile() = !ownsFocus && OutputModes.multiViewActive
 
     /** Rebuilds the player with [preset]'s buffer / the wanted output if either differs. */
     private fun applyBufferPreset(preset: String, force: Boolean = false) {
@@ -297,6 +391,7 @@ class NativeVideoPlayer(
         applyBufferPreset(bufferPreset)
         if (resume && url != null) {
             renderedFrame = false
+            audioAdvanced = false
             startSource(buildMediaSource(url, currentHint), pos)
             exoPlayer.playWhenReady = play
         }
@@ -398,6 +493,10 @@ class NativeVideoPlayer(
                     else -> "ended"
                 })
                 mainHandler.removeCallbacks(noPictureCheck)
+                mainHandler.removeCallbacks(silentAudioCheck)
+                if (playbackState == Player.STATE_READY && ownsFocus && !audioAdvanced) {
+                    mainHandler.postDelayed(silentAudioCheck, 6_000)
+                }
                 if (playbackState == Player.STATE_READY && builtOutput.tunneling && !renderedFrame) {
                     mainHandler.postDelayed(noPictureCheck, 4_000)
                 }
@@ -586,6 +685,10 @@ class NativeVideoPlayer(
         live: Boolean = false,
     ) {
         liveStream = live
+        frameProbe.reset()
+        matchedFps = 0f
+        countedRate = 0f
+        countStartMs = 0L
         this.userAgentSuffix = userAgentSuffix
         this.customUserAgent = userAgent?.takeIf { it.isNotBlank() }
         this.liveReconnect = liveReconnect && streamTypeHint == "ts"
@@ -610,6 +713,7 @@ class NativeVideoPlayer(
         hlsRetried = false
         currentStartMs = startPositionMs
         renderedFrame = false
+        audioAdvanced = false
         // Every stream starts at normal speed (a movie watched at 1.5x must
         // not make the next live channel run fast).
         exoPlayer.setPlaybackSpeed(1f)
@@ -663,6 +767,7 @@ class NativeVideoPlayer(
             error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
         val decodeFail = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
             error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED
+        if (audioFail && audioDelayMs != 0) { audioPathFailed("${error.errorCodeName}"); return true }
         val feature = when {
             audioFail && builtOutput.passthrough != OutputModes.Pass.PCM -> "passthrough"
             (audioFail || decodeFail) && builtOutput.tunneling -> "tunneling"
@@ -820,7 +925,62 @@ class NativeVideoPlayer(
             .build()
     }
 
+    private fun streamFrameRate(): Float {
+        val announced = exoPlayer.videoFormat?.frameRate ?: -1f
+        if (announced > 0f) return announced
+        if (frameProbe.fps > 0f) return snapRate(frameProbe.fps)
+        return countedFps()
+    }
+
+    // A tunneled picture bypasses the frame callbacks the probe listens to, so
+    // count the frames the decoder reports over a couple of seconds instead.
+    private var countStartMs = 0L
+    private var countStart = 0
+    private var countedRate = 0f
+
+    private fun countedFps(): Float {
+        if (countedRate > 0f) return countedRate
+        val counters = exoPlayer.videoDecoderCounters ?: return 0f
+        if (!exoPlayer.isPlaying) { countStartMs = 0L; return 0f }
+        counters.ensureUpdated()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val n = counters.renderedOutputBufferCount
+        if (countStartMs == 0L || n < countStart) { countStartMs = now; countStart = n; return 0f }
+        val ms = now - countStartMs
+        if (ms < 2_000) return 0f
+        val raw = (n - countStart) * 1000f / ms
+        android.util.Log.i("OTV-video", "counted frame rate: $raw (frames=${n - countStart} in ${ms}ms)")
+        countStartMs = now; countStart = n
+        val snapped = snapRate(raw, 0f)
+        if (snapped > 0f) countedRate = snapped
+        return countedRate
+    }
+
+    // Measured rates wobble (58.8 for 59.94): snap to the usual ones; anything
+    // further than 6% away is a measuring glitch ([otherwise] is returned).
+    private fun snapRate(raw: Float, otherwise: Float = raw): Float {
+        val usual = floatArrayOf(23.976f, 24f, 25f, 29.97f, 30f, 50f, 59.94f, 60f)
+        val near = usual.minByOrNull { kotlin.math.abs(it - raw) } ?: return otherwise
+        return if (kotlin.math.abs(near - raw) / near < 0.06f) near else otherwise
+    }
+
+    // The audio the user hears: what the renderer plays, else the selected track.
+    private fun playingAudioFormat(): Format? {
+        exoPlayer.audioFormat?.let { return it }
+        for (g in currentTracks.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until g.length) if (g.isTrackSelected(i)) return g.getTrackFormat(i)
+        }
+        // Nothing selected (a sound this device can't decode): still say what
+        // the stream carries.
+        for (g in currentTracks.groups) {
+            if (g.type == C.TRACK_TYPE_AUDIO && g.length > 0) return g.getTrackFormat(0)
+        }
+        return null
+    }
+
     private fun emitState() {
+        if (FrameRateMatcher.enabled && audible && videoHeight > 0) matchFrameRate()
         val state = mapOf(
             "type" to "state",
             "position" to exoPlayer.currentPosition,
@@ -839,6 +999,10 @@ class NativeVideoPlayer(
             "videoWidth" to videoWidth,
             "videoHeight" to videoHeight,
             "pixelRatio" to pixelRatio.toDouble(),
+            // Stream details for the info badges (frame rate, audio format).
+            "frameRate" to streamFrameRate().toDouble(),
+            "audioChannels" to (playingAudioFormat()?.channelCount?.coerceAtLeast(0) ?: 0),
+            "audioMime" to playingAudioFormat()?.sampleMimeType,
         )
         eventSink?.success(state)
     }
@@ -852,13 +1016,22 @@ class NativeVideoPlayer(
     // Auto frame rate (#149): the player you hear drives the screen's rate.
     private fun matchFrameRate() {
         if (!audible) return
-        val fps = exoPlayer.videoFormat?.frameRate ?: return
-        if (fps > 0f) FrameRateMatcher.match(fps)
+        // Most live streams don't announce a rate (and a tunneled picture gives
+        // no frame callbacks), so also use the measured one, as soon as it is
+        // known: this runs on every state update until a rate has been matched.
+        val fps = streamFrameRate()
+        if (fps > 0f && fps != matchedFps) {
+            matchedFps = fps
+            FrameRateMatcher.match(fps)
+        }
     }
+
+    private var matchedFps = 0f
 
     fun dispose() {
         OutputModes.unregister(this)
         mainHandler.removeCallbacks(noPictureCheck)
+        mainHandler.removeCallbacks(silentAudioCheck)
         if (audible) FrameRateMatcher.restore()
         CarVideo.playerGone(this)
         mainHandler.removeCallbacks(positionUpdater)
@@ -1007,6 +1180,10 @@ class NativeVideoPlayerManager(
             }
             "setAudible" -> {
                 players[idArg(call)]?.setAudible(call.argument<Boolean>("on") ?: true)
+                result.success(null)
+            }
+            "setAudioDelay" -> {
+                players[idArg(call)]?.setAudioDelay(call.argument<Number>("ms")?.toInt() ?: 0)
                 result.success(null)
             }
             "setSpeed" -> {

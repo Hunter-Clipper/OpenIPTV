@@ -1,5 +1,3 @@
-import 'dart:ffi';
-import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,15 +8,8 @@ import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqlite3/open.dart';
 
 void main() {
-  if (Platform.isLinux &&
-      File('/lib/x86_64-linux-gnu/libsqlite3.so.0').existsSync()) {
-    open.overrideFor(
-        OperatingSystem.linux, () => DynamicLibrary.open('libsqlite3.so.0'));
-  }
-
   late AppDatabase db;
   late ProfileService service;
   late String profileId;
@@ -62,6 +53,14 @@ void main() {
     expect(await order(), ['A', 'C', 'B']);
     await service.moveCategory(profileId, ['A', 'C', 'B'], 'A', 1);
     expect(await order(), ['C', 'A', 'B']);
+  });
+
+  test('arrange saves the whole list and keeps unseen categories after it',
+      () async {
+    await service.moveCategory(profileId, ['A', 'B', 'Hid'], 'B', -1);
+    expect(await order(), ['B', 'A', 'Hid']);
+    await service.arrangeCategories(profileId, ['C', 'A', 'B']);
+    expect(await order(), ['C', 'A', 'B', 'Hid']);
   });
 
   test('reset clears names and order but not hidden categories', () async {

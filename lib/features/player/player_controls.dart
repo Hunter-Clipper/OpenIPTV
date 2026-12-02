@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_iptv/shared/theme/guide_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/core/models/programme.dart';
+import 'package:open_iptv/core/providers/theme_providers.dart';
 import 'package:open_iptv/core/services/epg_service.dart';
 import 'package:open_iptv/core/services/native_video_player.dart';
 import 'package:open_iptv/core/services/playback_service.dart';
@@ -12,6 +14,7 @@ import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/features/live_tv/epg_panel.dart';
 import 'package:open_iptv/features/player/player_settings_sheet.dart';
 import 'package:open_iptv/features/player/player_ui.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
 import 'package:open_iptv/shared/utils/format.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
@@ -88,6 +91,10 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   int _videoHeight = 0;
+  int _videoWidth = 0;
+  double _frameRate = 0;
+  int _audioChannels = 0;
+  String? _audioMime;
   List<NativeVideoTrack> _tracks = const [];
   bool _isSeeking = false;
   double _seekValue = 0;
@@ -99,10 +106,25 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
   String? get _qualityLabel {
     final h = _videoHeight;
     if (h == 0) return null;
-    if (h >= 2160) return '4K';
-    if (h >= 1080) return 'FHD';
-    if (h >= 720) return 'HD';
-    return 'SD';
+    final String tier;
+    if (h >= 2160) {
+      tier = '4K';
+    } else if (h >= 1080) {
+      tier = 'FHD';
+    } else if (h >= 720) {
+      tier = 'HD';
+    } else {
+      tier = 'SD';
+    }
+    if (!ref.watch(streamDetailsProvider)) return tier;
+    return streamDetailsLabel(
+      tier: tier,
+      width: _videoWidth,
+      height: h,
+      frameRate: _frameRate,
+      audioChannels: _audioChannels,
+      audioMime: _audioMime,
+    );
   }
 
   @override
@@ -113,12 +135,30 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
     _position = initial.position;
     _duration = initial.duration;
     _videoHeight = initial.videoHeight;
+    _videoWidth = initial.videoWidth;
+    _frameRate = initial.frameRate;
+    _audioChannels = initial.audioChannels;
+    _audioMime = initial.audioMime;
     _stateSub = service.stateStream.listen((s) {
       if (!mounted) return;
       setState(() {
         if (!_isSeeking) _position = s.position;
         _duration = s.duration;
         _videoHeight = s.videoHeight;
+        _videoWidth = s.videoWidth;
+        if (s.videoHeight == 0) {
+          // A new stream is opening: forget the last one's details.
+          _frameRate = 0;
+          _audioChannels = 0;
+          _audioMime = null;
+        } else {
+          // Details are reported at different moments (the frame rate after
+          // a few frames, the sound once it starts) and can blink out for an
+          // instant; keep what was learned so the chip shows all of it.
+          if (s.frameRate >= 1) _frameRate = s.frameRate;
+          if (s.audioChannels > 0) _audioChannels = s.audioChannels;
+          if (s.audioMime != null) _audioMime = s.audioMime;
+        }
       });
     });
     _tracksSub = service.tracksStream.listen((t) {
@@ -218,10 +258,10 @@ class _PlayerControlsState extends ConsumerState<PlayerControls> {
                   milliseconds: (v * _duration.inMilliseconds).round());
               _seek(target);
             },
-            onSkipBack: () =>
-                _seekRelative(const Duration(seconds: -10)),
+            onSkipBack: () => _seekRelative(
+                Duration(seconds: -ref.read(skipSecondsProvider))),
             onSkipForward: () =>
-                _seekRelative(const Duration(seconds: 10)),
+                _seekRelative(Duration(seconds: ref.read(skipSecondsProvider))),
             onEpg: widget.contentType == 'catchup'
                 ? () => _showEpgPanel(context)
                 : null,
@@ -276,22 +316,14 @@ class _ControlsLayout extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xA6000000),
-                Color(0x00000000),
-                Color(0x00000000),
-                Color(0x8C000000),
-                Color(0xE6000000),
-              ],
-              stops: [0.0, 0.24, 0.45, 0.72, 1.0],
-            ),
-          ),
-        ),
+        // A look with its own guide draws a solid banner at the bottom, so
+        // only the top (back button, quality) and the centre controls need
+        // help to read.
+        _Scrim(
+            Theme.of(context).extension<GuideStyle>() == null
+                ? const [0.65, 0.0, 0.0, 0.55, 0.9]
+                : const [0.65, 0.0, 0.0, 0.35, 0.0],
+            const [0.0, 0.24, 0.45, 0.72, 1.0]),
         if (background != null) background!,
         if (transport != null) Center(child: transport),
         Positioned(
@@ -305,14 +337,16 @@ class _ControlsLayout extends StatelessWidget {
               children: [
                 PlayerButton(
                   icon: Icons.arrow_back_rounded,
-                  tooltip: 'Back',
+                  tooltip: AppLocalizations.of(context).commonBack,
                   onTap: onBack,
                   focusNode: backFocusNode,
                   size: m.actionSize,
                   style: PlayerButtonStyle.tonal,
                 ),
                 const Spacer(),
-                if (qualityLabel != null) _QualityChip(label: qualityLabel!),
+                if (qualityLabel != null &&
+                    Theme.of(context).extension<GuideStyle>() == null)
+                  _QualityChip(label: qualityLabel!),
               ],
             ),
           ),
@@ -324,7 +358,7 @@ class _ControlsLayout extends StatelessWidget {
           child: SafeArea(
             top: false,
             minimum: EdgeInsets.fromLTRB(m.edge, 0, m.edge, m.edge * 0.6),
-            child: bottom,
+            child: _BannerExtras(qualityLabel: qualityLabel, child: bottom),
           ),
         ),
       ],
@@ -335,22 +369,13 @@ class _ControlsLayout extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0x73000000),
-                Color(0x00000000),
-                Color(0x00000000),
-                Color(0xB3000000),
-                Color(0xF2000000),
-              ],
-              stops: [0.0, 0.18, 0.4, 0.68, 1.0],
-            ),
-          ),
-        ),
+        // A look with its own guide draws a solid banner below, so only the
+        // top corner (clock, quality) needs help to read.
+        _Scrim(
+            Theme.of(context).extension<GuideStyle>() == null
+                ? const [0.45, 0.0, 0.0, 0.7, 0.95]
+                : const [0.45, 0.0, 0.0, 0.0, 0.0],
+            const [0.0, 0.18, 0.4, 0.68, 1.0]),
         // A remote has its own Back key; a browser or desktop window doesn't.
         if (kIsWeb)
           Positioned(
@@ -365,6 +390,7 @@ class _ControlsLayout extends StatelessWidget {
               style: PlayerButtonStyle.tonal,
             ),
           ),
+        if (Theme.of(context).extension<GuideStyle>() == null)
         Positioned(
           top: m.tvEdge * 0.6,
           right: m.tvEdge,
@@ -392,7 +418,7 @@ class _ControlsLayout extends StatelessWidget {
           left: m.tvEdge,
           right: m.tvEdge,
           bottom: m.tvEdge * 0.6,
-          child: bottom,
+          child: _BannerExtras(qualityLabel: qualityLabel, child: bottom),
         ),
       ],
     );
@@ -408,7 +434,15 @@ class _BottomPanel extends StatelessWidget {
     required this.actions,
     this.subtitle,
     this.transport,
+    this.badge,
+    this.infoLine,
   });
+
+  // Themed TV banner only: the LIVE badge sits on the controls line after
+  // the transport, and [infoLine] is the meta without it. Everywhere else
+  // [meta] (which already holds the badge) is used.
+  final Widget? badge;
+  final Widget? infoLine;
 
   final String title;
   final String? subtitle;
@@ -424,6 +458,8 @@ class _BottomPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = PlayerMetrics.of(context);
     if (m.tv) return _buildTv(context, m);
+    final look = Theme.of(context).extension<GuideStyle>();
+    if (look != null) return _buildBanner(context, look, tv: false, m: m);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,6 +508,8 @@ class _BottomPanel extends StatelessWidget {
   // Channel (or show) as a quiet overline, the title beneath it, a slim
   // bar, then [transport] [meta] ... [actions] on one line.
   Widget _buildTv(BuildContext context, PlayerMetrics m) {
+    final look = Theme.of(context).extension<GuideStyle>();
+    if (look != null) return _buildBanner(context, look, tv: true, m: m);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,6 +565,179 @@ class _BottomPanel extends StatelessWidget {
       ],
     );
   }
+  Widget _maybeRowFocus(bool tv, Widget child) =>
+      tv ? TvRowFocus(child: child) : child;
+
+  // The look's own take on "what's on": a solid panel in the guide's colours
+  // (like the top panel of its guide), the channel on a light name block,
+  // the programme title in the guide's title colour, the guide's "now" line
+  // for progress.
+  Widget _buildBanner(BuildContext context, GuideStyle look,
+      {required bool tv, required PlayerMetrics m}) {
+    final pad = tv
+        ? const EdgeInsets.fromLTRB(24, 16, 24, 12)
+        : const EdgeInsets.fromLTRB(14, 10, 14, 6);
+    final titleSize = tv ? 32.0 : 24.0;
+    final chipSize = tv ? 16.0 : 13.0;
+    final extras = _BannerExtras.maybeOf(context);
+    final clockAlways = ProviderScope.containerOf(context)
+        .read(playerClockAlwaysProvider);
+    final page = Theme.of(context).scaffoldBackgroundColor;
+    final radius = BorderRadius.circular(look.cellRadius > 0 ? look.cellRadius : 6);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: look.outlined ? null : look.headerGradient,
+        color: look.outlined ? page : null,
+        borderRadius: radius,
+        border: Border.all(
+          color: look.outlined ? look.airingOutline : look.nowColor,
+          width: look.outlined ? 2 : 3,
+        ),
+      ),
+      child: Padding(
+        padding: pad,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (subtitle != null)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: look.channelColumn,
+                        borderRadius: BorderRadius.circular(
+                            look.cellRadius > 0 ? look.cellRadius : 4),
+                        border: look.outlined
+                            ? Border.all(color: look.outlineColor)
+                            : null,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        child: Text(
+                          look.retroFlair
+                              ? context.displayName(subtitle!).toUpperCase()
+                              : context.displayName(subtitle!),
+                          style: TextStyle(
+                            color: look.channelText,
+                            fontSize: chipSize,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: look.retroFlair ? 1.2 : 0,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ),
+                    ),
+                  ),
+                if (subtitle == null) const Spacer(),
+                // Stream details and the clock live in the banner. The
+                // "Always on" clock stays in the screen corner instead.
+                if (extras?.qualityLabel != null) ...[
+                  const SizedBox(width: 10),
+                  _BannerChip(
+                      label: extras!.qualityLabel!, look: look, size: chipSize),
+                ],
+                if (!clockAlways) ...[
+                  const SizedBox(width: 12),
+                  PlayerClock(
+                      fontSize: tv ? 20 : 15, color: look.headerText),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.displayName(title),
+              style: TextStyle(
+                color: look.titleColor,
+                fontSize: titleSize,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
+                // A hard, blocky drop shadow like old on-screen text.
+                shadows: look.retroFlair
+                    ? const [Shadow(offset: Offset(2.5, 2.5), color: Color(0xCC050E34))]
+                    : null,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (tv) ...[
+              // TV: the info line gets the full width, controls beneath it,
+              // the progress bar last.
+              const SizedBox(height: 8),
+              if (badge == null || infoLine != null)
+                DefaultTextStyle.merge(
+                  style: TextStyle(color: look.headerText),
+                  child: badge == null ? meta : infoLine!,
+                ),
+              const SizedBox(height: 8),
+              DefaultTextStyle.merge(
+                style: TextStyle(color: look.headerText),
+                child: TvRowFocus(
+                  child: Row(
+                    children: [
+                      if (transport != null) transport!,
+                      if (badge != null) ...[
+                        const SizedBox(width: 16),
+                        badge!,
+                      ],
+                      const Spacer(),
+                      for (final a in actions) ...[
+                        const SizedBox(width: 8),
+                        a,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (bar != null) bar!,
+            ] else ...[
+            const SizedBox(height: 12),
+            if (bar != null) ...[
+              bar!,
+              const SizedBox(height: 10),
+            ] else
+              const SizedBox(height: 4),
+            DefaultTextStyle.merge(
+              style: TextStyle(color: look.headerText),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // The programme line gets the full width so its times and
+                  // "next" are not squeezed beside the buttons.
+                  meta,
+                  const SizedBox(height: 8),
+                  _maybeRowFocus(
+                    tv,
+                    Row(
+                      children: [
+                        if (transport != null) ...[
+                          transport!,
+                          const SizedBox(width: 20),
+                        ],
+                        const Spacer(),
+                        for (final a in actions) ...[
+                          SizedBox(width: tv ? 8 : 4 * m.scale),
+                          a,
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Rewind / play-pause / forward, centred as one group.
@@ -547,6 +758,7 @@ class _Transport extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final m = PlayerMetrics.of(context);
     final service = ref.read(playbackServiceProvider);
+    final skip = ref.watch(skipSecondsProvider);
     // TV: a compact cluster at the start of the bottom bar, every button the
     // same size; elsewhere a large centred group.
     final skipSize = m.tv ? m.tvButton : m.skipSize;
@@ -557,8 +769,12 @@ class _Transport extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         PlayerButton(
-          icon: Icons.replay_10_rounded,
-          tooltip: 'Back 10 seconds',
+          icon: switch (skip) {
+            5 => Icons.replay_5_rounded,
+            30 => Icons.replay_30_rounded,
+            _ => Icons.replay_10_rounded,
+          },
+          tooltip: AppLocalizations.of(context).playerBackSeconds(skip),
           onTap: onRewind,
           size: skipSize,
           style: skipStyle,
@@ -577,7 +793,9 @@ class _Transport extends ConsumerWidget {
               children: [
                 PlayerButton(
                   icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  tooltip: playing ? 'Pause' : 'Play',
+                  tooltip: playing
+                      ? AppLocalizations.of(context).playerPause
+                      : AppLocalizations.of(context).playerPlay,
                   onTap: onPlayPause,
                   focusNode: playPauseFocusNode,
                   size: playSize,
@@ -603,8 +821,12 @@ class _Transport extends ConsumerWidget {
         ),
         SizedBox(width: gap),
         PlayerButton(
-          icon: Icons.forward_10_rounded,
-          tooltip: 'Forward 10 seconds',
+          icon: switch (skip) {
+            5 => Icons.forward_5_rounded,
+            30 => Icons.forward_30_rounded,
+            _ => Icons.forward_10_rounded,
+          },
+          tooltip: AppLocalizations.of(context).playerForwardSeconds(skip),
           onTap: onForward,
           size: skipSize,
           style: skipStyle,
@@ -629,9 +851,10 @@ List<Widget> _actionButtons({
   VoidCallback? onAddChannel,
   VoidCallback? onCast,
 }) {
+  final l10n = AppLocalizations.of(context);
   final m = PlayerMetrics.of(context);
   final size = m.tv ? m.tvButton : m.actionSize;
-  final profile = ref.watch(activeProfileProvider).valueOrNull;
+  final profile = ref.watch(activeProfileProvider).value;
   final isFav =
       profile?.favoriteChannelIds.contains(favoriteChannelId) ?? false;
   return [
@@ -642,7 +865,7 @@ List<Widget> _actionButtons({
         icon: ccActive
             ? Icons.closed_caption_rounded
             : Icons.closed_caption_off_outlined,
-        tooltip: 'Subtitles',
+        tooltip: l10n.playerSubtitles,
         onTap: onCc,
         size: size,
         dimmed: !hasCc && !ccActive,
@@ -651,7 +874,8 @@ List<Widget> _actionButtons({
     if (favoriteChannelId != null && profile != null)
       PlayerButton(
         icon: isFav ? Icons.star_rounded : Icons.star_border_rounded,
-        tooltip: isFav ? 'Remove from Favorites' : 'Add to Favorites',
+        tooltip:
+            isFav ? l10n.playerRemoveFavorite : l10n.playerAddFavorite,
         onTap: () async {
           await ref
               .read(profileServiceProvider)
@@ -667,34 +891,34 @@ List<Widget> _actionButtons({
     if (onEpg != null)
       PlayerButton(
         icon: Icons.event_note_rounded,
-        tooltip: 'TV Guide',
+        tooltip: l10n.playerTvGuide,
         onTap: onEpg,
         size: size,
       ),
     if (onCast != null)
       PlayerButton(
         icon: Icons.cast_rounded,
-        tooltip: 'Cast',
+        tooltip: l10n.castCastTooltip,
         onTap: onCast,
         size: size,
       ),
     if (onChannels != null)
       PlayerButton(
         icon: Icons.format_list_bulleted_rounded,
-        tooltip: 'Channels',
+        tooltip: l10n.playerChannels,
         onTap: onChannels,
         size: size,
       ),
     if (onAddChannel != null)
       PlayerButton(
         icon: Icons.add_to_queue_rounded,
-        tooltip: 'Add a channel',
+        tooltip: l10n.multiViewAdd,
         onTap: onAddChannel,
         size: size,
       ),
     PlayerButton(
       icon: Icons.settings_rounded,
-      tooltip: 'Playback settings',
+      tooltip: l10n.playerSettingsTooltip,
       onTap: onSettings,
       size: size,
     ),
@@ -795,6 +1019,7 @@ class _LiveControls extends ConsumerWidget {
               title: title,
               bar: tv ? null : const _ProgressBar(value: 1),
               meta: liveBadge,
+              badge: liveBadge,
               actions: actions,
               transport: tv ? transport : null,
             )
@@ -872,10 +1097,7 @@ class _LiveProgrammePanelState extends ConsumerState<_LiveProgrammePanel> {
   }
 
   String _time(BuildContext context, DateTime t) =>
-      MaterialLocalizations.of(context).formatTimeOfDay(
-        TimeOfDay.fromDateTime(t),
-        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      );
+      formatSystemTime(context, t);
 
   @override
   Widget build(BuildContext context) {
@@ -890,6 +1112,18 @@ class _LiveProgrammePanelState extends ConsumerState<_LiveProgrammePanel> {
           fontSize: m.bodySize,
           fontFeatures: const [FontFeature.tabularFigures()],
         );
+        Widget infoText(Programme prog, Programme? next) => Text(
+              [
+                '${_time(context, prog.start)} – ${_time(context, prog.end)}',
+                AppLocalizations.of(context).playerTimeLeft(formatRuntimeL10n(
+                    AppLocalizations.of(context), prog.end.difference(_now))),
+                if (next != null)
+                  AppLocalizations.of(context).playerNextProgramme(next.title),
+              ].join('  ·  '),
+              style: metaStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
         return _BottomPanel(
           // Programme title leads when known (what's on), channel below.
           title: prog?.title ?? widget.channelName,
@@ -902,21 +1136,12 @@ class _LiveProgrammePanelState extends ConsumerState<_LiveProgrammePanel> {
               widget.liveBadge,
               if (prog != null) ...[
                 SizedBox(width: 12 * m.scale),
-                Flexible(
-                  child: Text(
-                    [
-                      '${_time(context, prog.start)} – ${_time(context, prog.end)}',
-                      '${formatRuntime(prog.end.difference(_now))} left',
-                      if (next != null) 'Next: ${next.title}',
-                    ].join('  ·  '),
-                    style: metaStyle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                Flexible(child: infoText(prog, next)),
               ],
             ],
           ),
+          badge: widget.liveBadge,
+          infoLine: prog == null ? null : infoText(prog, next),
           actions: widget.actions,
           transport: widget.transport,
         );
@@ -1116,7 +1341,8 @@ class _ProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = PlayerMetrics.of(context);
-    final thickness = m.tv ? 4.0 : 6 * m.scale;
+    final look = Theme.of(context).extension<GuideStyle>();
+    final thickness = look != null ? (m.tv ? 8.0 : 6.0) : (m.tv ? 4.0 : 6 * m.scale);
     return SizedBox(
       height: m.tv ? 20 : 28 * m.scale,
       child: Center(
@@ -1128,8 +1354,10 @@ class _ProgressBar extends StatelessWidget {
           trackGap: m.tv ? 3 : 4 * m.scale,
           stopIndicatorColor: Colors.transparent,
           borderRadius: BorderRadius.circular(thickness / 2),
-          backgroundColor: Colors.white.withValues(alpha: 0.28),
-          color: Theme.of(context).colorScheme.primary,
+          backgroundColor: look != null
+              ? look.headerText.withValues(alpha: 0.25)
+              : Colors.white.withValues(alpha: 0.28),
+          color: look?.nowColor ?? Theme.of(context).colorScheme.primary,
         ),
         ),
       ),
@@ -1170,7 +1398,9 @@ class _LiveChip extends StatelessWidget {
             ),
           SizedBox(width: 6 * m.scale),
           Text(
-            isBehindLive ? 'Go live' : 'LIVE',
+            isBehindLive
+                ? AppLocalizations.of(context).playerGoLive
+                : AppLocalizations.of(context).playerLiveBadge,
             style: TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -1179,6 +1409,102 @@ class _LiveChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The text of the quality chip: `HD · 1280×720 · 60 FPS · 5.1`. Parts the
+/// stream doesn't report are left out.
+String streamDetailsLabel({
+  required String tier,
+  required int width,
+  required int height,
+  required double frameRate,
+  required int audioChannels,
+  String? audioMime,
+}) {
+  final parts = <String>[tier];
+  if (width > 0 && height > 0) parts.add('$width×$height');
+  if (frameRate >= 1) {
+    final r = frameRate.roundToDouble();
+    // Only a measurement that is a whole number give or take rounding noise
+    // shows as one; 29.97 and 23.976 are real broadcast rates and stay.
+    parts.add('${(frameRate - r).abs() < 0.01 ? r.toInt() : frameRate.toStringAsFixed(2)} FPS');
+  }
+  final codec = _audioCodecName(audioMime);
+  final audio = switch (audioChannels) {
+    <= 0 => null,
+    1 => 'MONO',
+    2 => 'STEREO',
+    6 => '5.1',
+    8 => '7.1',
+    final n => '$n CH',
+  };
+  // Sound: codec and layout, e.g. "AC3 5.1"; either alone if only one is known.
+  final sound = [if (codec != null) codec, if (audio != null) audio].join(' ');
+  if (sound.isNotEmpty) parts.add(sound);
+  return parts.join(' · ');
+}
+
+String? _audioCodecName(String? mime) {
+  if (mime == null) return null;
+  final m = mime.toLowerCase();
+  if (m.contains('eac3-joc')) return 'ATMOS';
+  if (m.contains('eac3')) return 'E-AC3';
+  if (m.contains('ac3')) return 'AC3';
+  if (m.contains('ac4')) return 'AC4';
+  if (m.contains('true-hd') || m.contains('truehd')) return 'TRUEHD';
+  if (m.contains('vnd.dts.hd')) return 'DTS-HD';
+  if (m.contains('dts')) return 'DTS';
+  if (m.contains('mp4a') || m.contains('aac')) return 'AAC';
+  if (m.contains('mpeg')) return 'MP3';
+  if (m.contains('opus')) return 'OPUS';
+  return null;
+}
+
+/// What the controls layout hands the themed banner: the stream details.
+class _BannerExtras extends InheritedWidget {
+  const _BannerExtras({required this.qualityLabel, required super.child});
+
+  final String? qualityLabel;
+
+  static _BannerExtras? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_BannerExtras>();
+
+  @override
+  bool updateShouldNotify(_BannerExtras old) => old.qualityLabel != qualityLabel;
+}
+
+/// The stream-details chip in the look's own colours.
+class _BannerChip extends StatelessWidget {
+  const _BannerChip(
+      {required this.label, required this.look, required this.size});
+
+  final String label;
+  final GuideStyle look;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: AppLocalizations.of(context).playerStreamDetails(label),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(look.cellRadius > 0 ? 6 : 4),
+          border: Border.all(color: look.headerText.withValues(alpha: 0.6)),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          style: TextStyle(
+            color: look.headerText,
+            fontWeight: FontWeight.w700,
+            fontSize: size - 1.5,
+            letterSpacing: 0.8,
+          ),
+        ),
       ),
     );
   }
@@ -1193,8 +1519,7 @@ class _QualityChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = PlayerMetrics.of(context);
     return Semantics(
-      label: '${label}p resolution',
-      button: true,
+      label: AppLocalizations.of(context).playerStreamDetails(label),
       child: Container(
       padding: EdgeInsets.symmetric(
           horizontal: 10 * m.scale, vertical: 5 * m.scale),
@@ -1221,15 +1546,13 @@ class _QualityChip extends StatelessWidget {
 /// by the player screen: with the controls on TV, or always when the
 /// "Always on" clock option is set.
 class PlayerClock extends StatefulWidget {
-  const PlayerClock({super.key, this.fontSize = 20});
+  const PlayerClock({super.key, this.fontSize = 20, this.color});
 
   final double fontSize;
+  final Color? color;
 
   static String label(BuildContext context) =>
-      MaterialLocalizations.of(context).formatTimeOfDay(
-        TimeOfDay.now(),
-        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      );
+      formatSystemTime(context, DateTime.now());
 
   static TextStyle style(double fontSize) => TextStyle(
         color: Colors.white,
@@ -1270,7 +1593,8 @@ class _ClockState extends State<PlayerClock> {
   Widget build(BuildContext context) {
     return Text(
       PlayerClock.label(context),
-      style: PlayerClock.style(widget.fontSize),
+      style: PlayerClock.style(widget.fontSize)
+          .copyWith(color: widget.color, shadows: widget.color == null ? null : const []),
     );
   }
 }
@@ -1288,4 +1612,31 @@ class _Buffering extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_Buffering old) => buffering != old.buffering;
+}
+
+/// The dark backdrop behind the player's controls, strengthened or thinned by
+/// Settings → Appearance → Player Transparency.
+class _Scrim extends ConsumerWidget {
+  const _Scrim(this.alphas, this.stops);
+
+  final List<double> alphas;
+  final List<double> stops;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(overlayOpacityProvider);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            for (final a in alphas)
+              Colors.black.withValues(alpha: scrimAlpha(mode, a)),
+          ],
+          stops: stops,
+        ),
+      ),
+    );
+  }
 }

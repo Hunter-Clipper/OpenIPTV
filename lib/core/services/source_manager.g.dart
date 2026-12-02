@@ -6,38 +6,80 @@ part of 'source_manager.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$sourceManagerHash() => r'65d25c3c4f37602210c7776da818e57f7889685b';
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
 
-/// See also [sourceManager].
 @ProviderFor(sourceManager)
-final sourceManagerProvider = Provider<SourceManager>.internal(
-  sourceManager,
-  name: r'sourceManagerProvider',
-  debugGetCreateSourceHash: const bool.fromEnvironment('dart.vm.product')
-      ? null
-      : _$sourceManagerHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final sourceManagerProvider = SourceManagerProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef SourceManagerRef = ProviderRef<SourceManager>;
-String _$allSourcesHash() => r'3fbaa59be00843e726473ffccaa8ae1ae31ed92b';
+final class SourceManagerProvider
+    extends $FunctionalProvider<SourceManager, SourceManager, SourceManager>
+    with $Provider<SourceManager> {
+  SourceManagerProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'sourceManagerProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
 
-/// See also [allSources].
+  @override
+  String debugGetCreateSourceHash() => _$sourceManagerHash();
+
+  @$internal
+  @override
+  $ProviderElement<SourceManager> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  SourceManager create(Ref ref) {
+    return sourceManager(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(SourceManager value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<SourceManager>(value),
+    );
+  }
+}
+
+String _$sourceManagerHash() => r'd5e7ab21e35e32de13686f6a1030478e96c7458c';
+
 @ProviderFor(allSources)
-final allSourcesProvider = FutureProvider<List<Source>>.internal(
-  allSources,
-  name: r'allSourcesProvider',
-  debugGetCreateSourceHash:
-      const bool.fromEnvironment('dart.vm.product') ? null : _$allSourcesHash,
-  dependencies: null,
-  allTransitiveDependencies: null,
-);
+final allSourcesProvider = AllSourcesProvider._();
 
-@Deprecated('Will be removed in 3.0. Use Ref instead')
-// ignore: unused_element
-typedef AllSourcesRef = FutureProviderRef<List<Source>>;
-// ignore_for_file: type=lint
-// ignore_for_file: subtype_of_sealed_class, invalid_use_of_internal_member, invalid_use_of_visible_for_testing_member, deprecated_member_use_from_same_package
+final class AllSourcesProvider extends $FunctionalProvider<
+        AsyncValue<List<Source>>, List<Source>, FutureOr<List<Source>>>
+    with $FutureModifier<List<Source>>, $FutureProvider<List<Source>> {
+  AllSourcesProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'allSourcesProvider',
+          isAutoDispose: false,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$allSourcesHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<Source>> $createElement(
+          $ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<Source>> create(Ref ref) {
+    return allSources(ref);
+  }
+}
+
+String _$allSourcesHash() => r'c032b7efe58a921dcd164a25275bd787bec3fe5f';

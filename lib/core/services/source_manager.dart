@@ -8,9 +8,11 @@ import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/parsers/m3u_parser.dart';
 import 'package:open_iptv/core/parsers/xtream_client.dart';
 import 'package:open_iptv/core/services/epg_service.dart';
+import 'package:open_iptv/core/services/playlist_order.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:open_iptv/core/storage/local_playlists.dart';
+import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/shared/utils/redact.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
@@ -45,7 +47,7 @@ class SourceRefreshResult {
 }
 
 @Riverpod(keepAlive: true)
-SourceManager sourceManager(SourceManagerRef ref) {
+SourceManager sourceManager(Ref ref) {
   return SourceManager(
     db: ref.watch(appDatabaseProvider),
     epgService: ref.watch(epgServiceProvider),
@@ -53,8 +55,10 @@ SourceManager sourceManager(SourceManagerRef ref) {
 }
 
 @Riverpod(keepAlive: true)
-Future<List<Source>> allSources(AllSourcesRef ref) {
-  return ref.watch(appDatabaseProvider).getAllSources();
+Future<List<Source>> allSources(Ref ref) async {
+  final sources = await ref.watch(appDatabaseProvider).getAllSources();
+  final prefs = await ref.watch(appPreferencesProvider.future);
+  return orderSources(sources, prefs.playlistOrder);
 }
 
 final _defaultLocalPlaylists = LocalPlaylists();
@@ -545,7 +549,9 @@ class SourceManager {
     await db.deleteSeriesForSource(sourceId);
     await db.deleteEpisodesForSource(sourceId);
     await db.deleteProgrammesForSource(sourceId);
+    // Its guide links and channel list (#40) are now orphans.
     await db.deleteSource(sourceId);
+    await db.deleteOrphanGuideData();
     await db.compact();
   }
 

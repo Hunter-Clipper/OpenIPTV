@@ -1,18 +1,24 @@
 import 'dart:async';
+import 'package:open_iptv/features/settings/organizer_dialog.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/telemetry/consent.dart';
+import 'package:open_iptv/core/models/channel.dart';
+import 'package:open_iptv/core/models/profile.dart';
 import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/parsers/xtream_client.dart';
 import 'package:open_iptv/core/providers/theme_providers.dart';
-import 'package:open_iptv/shared/utils/motion.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
+import 'package:open_iptv/core/services/device_info_channel.dart';
 import 'package:open_iptv/core/services/auto_refresh_service.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
+import 'package:open_iptv/core/services/playlist_order.dart';
 import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/storage/local_playlists.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
@@ -24,6 +30,7 @@ import 'package:open_iptv/features/settings/refresh_all.dart';
 import 'package:open_iptv/features/updates/update_dialog.dart';
 import 'package:open_iptv/shared/theme/app_theme.dart';
 import 'package:open_iptv/shared/utils/format.dart';
+import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/shared/utils/friendly_error.dart';
 // friendlyEpgErrorMessage is used by _refreshEpg below.
 import 'package:open_iptv/shared/utils/redact.dart';
@@ -31,9 +38,29 @@ import 'package:open_iptv/shared/widgets/info_tooltip.dart';
 import 'package:open_iptv/shared/widgets/loading_view.dart';
 import 'package:open_iptv/shared/widgets/profile_avatar.dart';
 import 'package:open_iptv/shared/widgets/settings_group.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
+import 'package:open_iptv/shared/widgets/language_picker.dart';
+import 'package:open_iptv/shared/widgets/theme_picker.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+extension _SettingsL10n on BuildContext {
+  AppLocalizations get l10n => AppLocalizations.of(this);
+}
+
+/// The accent swatch names live in [AppTheme.accentSwatches] as English
+/// labels; they are translated here.
+String _accentName(BuildContext context, String label) => switch (label) {
+      'Blue' => context.l10n.settingsAccentBlue,
+      'Purple' => context.l10n.settingsAccentPurple,
+      'Pink' => context.l10n.settingsAccentPink,
+      'Orange' => context.l10n.settingsAccentOrange,
+      'Green' => context.l10n.settingsAccentGreen,
+      'Teal' => context.l10n.settingsAccentTeal,
+      'Custom' => context.l10n.settingsAccentCustom,
+      _ => label,
+    };
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -44,485 +71,856 @@ class SettingsScreen extends ConsumerWidget {
     final theme = Theme.of(context);
 
     // Derive active profile for the subtitle.
-    final profile = ref.watch(activeProfileProvider).valueOrNull;
+    final profile = ref.watch(activeProfileProvider).value;
     final isAdmin = profile?.isAdmin ?? false;
+    final tv = PlatformHelper.isTVDevice;
 
     return InfoTooltipScope(
       controller: tooltipController,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Settings')),
-        body: ListView(
+        appBar: AppBar(title: Text(context.l10n.settingsTitle)),
+        body: TvFollowFocus(child: ListView(
           children: [
-            // --------------- PROFILES ---------------
-            SettingsGroup(title: 'Account', children: [
-              InfoTooltip(
-                id: 'settings_profile',
-                title: 'Profile',
-                body: 'OpenIPTV supports multiple profiles on one device. '
-                    'Each profile has its own watch history, favorites, hidden '
-                    'categories, and PIN lock. Select to manage profiles.',
-                child: _NavTile(
-                  autofocus: true,
-                  leading: profile != null
-                      ? ProfileAvatar(
-                          emoji: profile.avatarEmoji, name: profile.name)
-                      : const Icon(Icons.person_outline),
-                  title: profile?.name ?? 'Profile',
-                  subtitle: Text(
-                    profile == null
-                        ? 'No profile selected'
-                        : '${profile.isAdmin ? 'Admin' : profile.isKidsProfile ? 'Kids profile' : 'Standard profile'} · Manage profiles',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  onTap: () => context.push('/settings/profiles'),
-                ),
-              ),
-              Consumer(builder: (context, ref, _) {
-                final all = ref.watch(allProfilesProvider);
-                final count = all.valueOrNull?.length ?? 0;
-                if (count <= 1) return const SizedBox.shrink();
-                return InfoTooltip(
-                  id: 'settings_switch_profile',
-                  title: 'Switch Profile',
-                  body: 'Quickly change the active profile without going into '
-                      'profile management. Useful when sharing a device with '
-                      'family or roommates.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.switch_account_outlined),
-                    title: 'Switch Profile',
-                    subtitle: Text('$count profiles available',
-                        style: theme.textTheme.bodySmall),
-                    onTap: () => showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      builder: (_) => ProfilePickerScreen(
-                        onPicked: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                  ),
-                );
-              }),
+            SettingsGroup(title: context.l10n.settingsGroupAccount, children: [
+              ..._accountTiles(context, theme, profile),
+              if (isAdmin) ..._parentalTiles(context, theme, isAdmin),
             ]),
-            // --------------- SOURCES (admin only) ---------------
-            if (isAdmin) ...[
-              SettingsGroup(title: 'Playlists', children: [
-                Consumer(builder: (context, ref, _) {
-                  final sources = ref.watch(allSourcesProvider);
-                  return InfoTooltip(
-                    id: 'settings_sources',
-                    title: 'Playlists',
-                    body: 'A playlist is your provider connection — either '
-                        'an M3U playlist URL or Xtream Codes credentials. '
-                        'Playlists supply your channels, movies, and series. '
-                        'You can add multiple playlists and refresh them here.',
-                    child: _NavTile(
-                      leading: const Icon(Icons.playlist_play_outlined),
-                      title: 'Playlists',
-                      subtitle: sources.when(
-                        loading: () => null,
-                        error: (_, __) => null,
-                        data: (list) => Text(
-                          list.isEmpty
-                              ? 'No playlists added'
-                              : '${list.length} playlist${list.length == 1 ? '' : 's'}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                      onTap: () => _openSourcesPage(context),
-                    ),
-                  );
-                }),
-                const RefreshAllTiles(),
+            if (isAdmin)
+              SettingsGroup(title: context.l10n.settingsGroupPlaylistsGuides, children: [
+                ..._playlistTiles(context, theme, isAdmin),
+                if (!kIsWeb) ..._autoRefreshTiles(context, theme, isAdmin),
+                ..._extraGuideTiles(context, theme, isAdmin),
+                ..._guideDataTiles(context, theme, isAdmin),
+                _NavTile(
+                  leading: const Icon(Icons.storage_outlined),
+                  title: 'Storage',
+                  subtitle: Text('See what the app uses and clear pictures',
+                      style: theme.textTheme.bodySmall),
+                  onTap: () => context.push('/settings/storage'),
+                ),
+                ..._backupTiles(context, theme, isAdmin),
               ]),
-              // --------------- BACKUP (admin only) ---------------
-              SettingsGroup(title: 'Data', children: [
-                InfoTooltip(
-                  id: 'settings_backup',
-                  title: 'Backup & Restore',
-                  body: 'Export your profiles and playlists to a single '
-                      '.zip file you can store anywhere. Restore it '
-                      'later to move to a new device or recover from a reset. '
-                      'Stream credentials are included — keep the file safe.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.backup_outlined),
-                    title: 'Backup & Restore',
-                    subtitle: Text(
-                      'Export or import your profile and playlists',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    onTap: () => context.push('/settings/backup'),
+            SettingsGroup(title: context.l10n.settingsGroupWatching, children: [
+              _pageTile(
+                context,
+                icon: Icons.play_circle_outline_rounded,
+                title: context.l10n.settingsPlaybackTitle,
+                subtitle: context.l10n.settingsPlaybackSubtitle,
+                groups: [
+                  (
+                    null,
+                    [
+                      if (!kIsWeb) ..._askStartOverTiles(context, theme, isAdmin),
+                      if (!tv) ..._startupTiles(context, theme, isAdmin),
+                    ]
                   ),
-                ),
-
-                // --------------- AUTO-REFRESH (admin only) ---------------
-                if (!kIsWeb)
-                Consumer(builder: (context, ref, _) {
-                  final hours = ref.watch(refreshIntervalHoursProvider);
-                  return InfoTooltip(
-                    id: 'settings_auto_refresh',
-                    title: 'Auto-Refresh',
-                    body: 'Automatically refreshes your playlists and TV guide '
-                        'in the background so channels and schedules stay '
-                        'current without manual refreshing.',
-                    child: _NavTile(
-                      leading: const Icon(Icons.autorenew),
-                      title: 'Auto-Refresh',
-                      subtitle: Text(
-                        _refreshIntervalLabel(hours),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      onTap: () => _showAutoRefreshDialog(context, ref, hours),
-                    ),
-                  );
-                }),
-                if (!kIsWeb)
-                Consumer(builder: (context, ref, _) {
-                  final hours = ref.watch(refreshIntervalHoursProvider);
-                  if (hours <= 0) return const SizedBox.shrink();
-                  final notifyEnabled =
-                      ref.watch(refreshNotificationsEnabledProvider);
-                  return InfoTooltip(
-                    id: 'settings_refresh_notifications',
-                    title: 'Refresh Notifications',
-                    body: 'Lets you know when a background refresh finishes, '
-                        'or if a playlist failed to refresh.',
-                    child: _ToggleTile(
-                      icon: Icons.notifications_outlined,
-                      title: 'Refresh Notifications',
-                      value: notifyEnabled,
-                      onChanged: (v) async {
-                        final prefs =
-                            await ref.read(appPreferencesProvider.future);
-                        await setRefreshNotificationsEnabled(ref, v, prefs);
-                      },
-                    ),
-                  );
-                }),
-              ]),
-              // --------------- PARENTAL (admin only) ---------------
-              SettingsGroup(title: 'Family', children: [
-                InfoTooltip(
-                  id: 'settings_parental',
-                  title: 'Parental Controls',
-                  body: 'Hide adult categories and lock any category you '
-                      'choose behind an admin PIN. Locked categories stay '
-                      'unlocked until the app is restarted.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.family_restroom_outlined),
-                    title: 'Parental Controls',
-                    subtitle: Text(
-                      'PIN-protect adult and locked categories',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    onTap: () => context.push('/settings/parental'),
-                  ),
-                ),
-              ]),
-            ],
-
-            // --------------- PLAYBACK ---------------
-            SettingsGroup(title: 'Playback', children: [
-              InfoTooltip(
-                id: 'settings_continue_watching',
-                title: 'Continue Watching',
-                body: 'When this is on, OpenIPTV remembers where you left off '
-                    'in movies and series. The next time you open them, '
-                    "you'll be offered the option to resume.",
-                child: _ToggleTile(
-                  icon: Icons.play_circle_outline,
-                  title: 'Continue Watching',
-                  value: true,
-                  onChanged: (_) {},
-                ),
+                  (context.l10n.settingsGroupPlayerControls, _playerTiles(context, theme, isAdmin)),
+                ],
               ),
-              if (!kIsWeb)
-              Consumer(builder: (context, ref, _) {
-                final ask = ref.watch(askStartOverProvider);
-                return InfoTooltip(
-                  id: 'settings_ask_start_over',
-                  title: 'Ask to Start Over',
-                  body: 'On channels that keep recordings (catch-up), asks '
-                      'whether to start the show from the beginning or watch '
-                      'it live when you open a show that is already '
-                      'underway. Turn this off to always go straight to live.',
-                  child: _ToggleTile(
-                    icon: Icons.history_rounded,
-                    title: 'Ask to Start Over',
-                    value: ask,
-                    onChanged: (v) async {
-                      final prefs =
-                          await ref.read(appPreferencesProvider.future);
-                      await setAskStartOver(ref, v, prefs);
-                    },
-                  ),
-                );
-              }),
-              Consumer(builder: (context, ref, _) {
-                final pipEnabled = ref.watch(pipEnabledProvider);
-                return InfoTooltip(
-                  id: 'settings_pip',
-                  title: 'Picture-in-Picture',
-                  body: 'When enabled, pressing Home while a video is playing '
-                      'shrinks it into a small floating window so you can '
-                      'keep watching while using other apps.',
-                  child: _ToggleTile(
-                    icon: Icons.picture_in_picture_alt_outlined,
-                    title: 'Picture-in-Picture',
-                    value: pipEnabled,
-                    onChanged: (v) async {
-                      final prefs =
-                          await ref.read(appPreferencesProvider.future);
-                      await setPipEnabled(ref, v, prefs);
-                    },
-                  ),
-                );
-              }),
-              if (!kIsWeb)
-              Consumer(builder: (context, ref, _) {
-                final notifyEnabled =
-                    ref.watch(mediaNotificationEnabledProvider);
-                return InfoTooltip(
-                  id: 'settings_media_notification',
-                  title: 'Media Notification',
-                  body: 'Shows a "Now Playing" notification with play/pause '
-                      'controls while content is playing, so you can control '
-                      'playback from the notification shade or lock screen.',
-                  child: _ToggleTile(
-                    icon: Icons.notifications_active_outlined,
-                    title: 'Media Notification',
-                    value: notifyEnabled,
-                    onChanged: (v) async {
-                      final prefs =
-                          await ref.read(appPreferencesProvider.future);
-                      await setMediaNotificationEnabled(ref, v, prefs);
-                    },
-                  ),
-                );
-              }),
-              // Android Auto video add-on (phones; installing apps is
-              // an admin job).
-              if (isAdmin &&
-                  !kIsWeb &&
-                  Platform.isAndroid &&
-                  !PlatformHelper.isTVDevice)
-                const CarVideoAddonTile(),
-              Consumer(builder: (context, ref, _) {
-                final sort = ref.watch(contentSortProvider);
-                return InfoTooltip(
-                  id: 'settings_sort_order',
-                  title: 'Content Sort Order',
-                  body: 'Controls how channels, movies, and series are listed. '
-                      'Provider order shows them in the sequence your IPTV '
-                      'provider sends them. A–Z sorts them alphabetically.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.sort),
-                    title: 'Content Sort Order',
-                    subtitle: Text(
-                      sort == 'az' ? 'A–Z' : 'Provider order',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    onTap: () => _showSortOrderDialog(context, ref, sort),
-                  ),
-                );
-              }),
-            ]),
-            // --------------- APPEARANCE ---------------
-            SettingsGroup(title: 'Appearance', children: [
-              Consumer(builder: (context, ref, _) {
-                final accent = ref.watch(accentColorProvider);
-                return InfoTooltip(
-                  id: 'settings_accent_color',
-                  title: 'Accent Color',
-                  body: 'Changes the highlight color used throughout the app — '
-                      'active buttons, selected items, progress bars, and '
-                      'other indicators. Pick whichever color you like best.',
-                  child: _NavTile(
-                    leading: CircleAvatar(
-                      radius: 20,
-                      backgroundColor: accent.withValues(alpha: 0.14),
-                      child: CircleAvatar(backgroundColor: accent, radius: 10),
-                    ),
-                    title: 'Accent Color',
-                    subtitle: Text(
-                      AppTheme.accentSwatches
-                          .firstWhere((s) => s.color == accent,
-                              orElse: () => (label: 'Custom', color: accent))
-                          .label,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    onTap: () => _showAccentColorPicker(context, ref, accent),
-                  ),
-                );
-              }),
-              InfoTooltip(
-                id: 'settings_clean_names',
-                title: 'Clean Up Names',
-                body:
-                    'Tidies the names your provider sends — removes tags like '
-                    '"|EN|", "US|" or "A+ -" and turns ALL-CAPS names into '
-                    'normal capitalization. Turn off to see names exactly as '
-                    'your provider sends them.',
-                child: Consumer(builder: (context, ref, _) {
-                  return _ToggleTile(
-                    icon: Icons.auto_fix_high_outlined,
-                    title: 'Clean Up Names',
-                    value: ref.watch(cleanNamesProvider),
-                    onChanged: (v) async {
-                      final prefs =
-                          await ref.read(appPreferencesProvider.future);
-                      await setCleanNames(ref, v, prefs);
-                    },
-                  );
-                }),
-              ),
-              if (kIsWeb)
-                InfoTooltip(
-                  id: 'settings_reduce_animations',
-                  title: 'Reduce Animations',
-                  body: 'Stops the screens from sliding and fading, and keeps '
-                      'the menu bar and the Live TV categories open instead of '
-                      'folding away and reopening on their own.',
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: reduceAnimationsSetting,
-                    builder: (context, on, _) => _ToggleTile(
-                      icon: Icons.motion_photos_off_outlined,
-                      title: 'Reduce Animations',
-                      value: on,
-                      onChanged: (v) async {
-                        final prefs =
-                            await ref.read(appPreferencesProvider.future);
-                        await setReduceAnimations(v, prefs);
-                      },
-                    ),
-                  ),
-                ),
-              if (isAdmin)
-                InfoTooltip(
-                  id: 'settings_hidden_cats',
-                  title: 'Hidden Categories',
-                  body: "Categories you've hidden won't appear in your channel "
-                      "list. Your channels are still there — they're just out "
-                      "of the way. You can unhide them here at any time.",
-                  child: _NavTile(
-                    leading: const Icon(Icons.visibility_off_outlined),
-                    title: 'Hidden Categories',
-                    onTap: () => _showHiddenCategoriesPage(context),
-                  ),
+              if (tv)
+                _pageTile(
+                  context,
+                  icon: Icons.power_settings_new_rounded,
+                  title: context.l10n.settingsStartupTitle,
+                  subtitle: context.l10n.settingsStartupSubtitle,
+                  groups: [(null, _startupTiles(context, theme, isAdmin))],
                 ),
               _NavTile(
-                leading: const Icon(Icons.restart_alt_rounded),
-                title: 'Reset Category Names and Order',
-                onTap: () => _resetCategories(context, ref),
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: 'Reminders',
+                subtitle: Text(
+                  'Programmes you asked to be told about',
+                  style: theme.textTheme.bodySmall,
+                ),
+                onTap: () => context.push('/settings/reminders'),
+              ),
+              if (profile?.isKidsProfile != true)
+                _NavTile(
+                  leading: const Icon(Icons.sports_soccer_outlined),
+                  title: 'Sports',
+                  subtitle: Text(
+                    'Fixtures and live scores, matched to your channels',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  onTap: () => context.push('/settings/sports'),
+                ),
+              _pageTile(
+                context,
+                icon: Icons.live_tv_outlined,
+                title: context.l10n.settingsChannelListsTitle,
+                subtitle: context.l10n.settingsChannelListsSubtitle,
+                groups: [(null, _channelListTiles(context, theme, isAdmin))],
               ),
             ]),
-            // --------------- ABOUT ---------------
-            SettingsGroup(title: 'About', children: [
-              InfoTooltip(
-                id: 'settings_about',
-                title: 'About OpenIPTV',
-                body: 'Shows the current app version and license information. '
-                    'OpenIPTV is open-source under the GPL-3.0 license — '
-                    'no ads, no telemetry, no accounts. Ever.',
-                child: FutureBuilder<PackageInfo>(
-                  future: PackageInfo.fromPlatform(),
-                  builder: (context, snap) {
-                    final version = snap.hasData
-                        ? 'Version ${snap.data!.version}'
-                        : 'OpenIPTV';
-                    return _NavTile(
-                      leading: const Icon(Icons.info_outline),
-                      title: 'About OpenIPTV',
-                      subtitle: Text(version, style: theme.textTheme.bodySmall),
-                      showChevron: false,
-                      onTap: () => _showAboutDialog(context, snap.data),
-                    );
-                  },
-                ),
-              ),
-              // The page itself is always the latest; nothing to install.
-              if (!kIsWeb)
-              InfoTooltip(
-                id: 'settings_check_updates',
-                title: 'Check for Updates',
-                body: 'Looks for a newer version of OpenIPTV on GitHub and, if '
-                    'there is one, shows what changed and installs it. Only '
-                    'the public release page is contacted — nothing about you '
-                    'or your device is sent.',
-                child: _NavTile(
-                  leading: const Icon(Icons.system_update_outlined),
-                  title: 'Check for Updates',
-                  subtitle: Text('See if a newer version is available',
-                      style: theme.textTheme.bodySmall),
-                  onTap: () => checkForUpdateManually(context),
-                ),
-              ),
-              if (!kIsWeb)
-              InfoTooltip(
-                id: 'settings_auto_update',
-                title: 'Check Automatically',
-                body: 'When on, OpenIPTV checks for a new version every time '
-                    'it starts, and lets admin profiles know. Turn off to '
-                    'only check from this menu.',
-                child: Consumer(builder: (context, ref, _) {
-                  final prefs = ref.watch(appPreferencesProvider).valueOrNull;
-                  return StatefulBuilder(
-                    builder: (context, setLocal) => _ToggleTile(
-                      icon: Icons.update,
-                      title: 'Check Automatically',
-                      value: prefs?.autoUpdateCheck ?? true,
-                      onChanged: (v) async {
-                        await prefs?.setAutoUpdateCheck(v);
-                        setLocal(() {});
-                      },
+            SettingsGroup(
+                title: context.l10n.settingsGroupAppearance,
+                children: [
+                  ..._appearanceTiles(context, theme, isAdmin),
+                  // How the TV guide looks belongs with the other looks.
+                  if (tv)
+                    _pageTile(
+                      context,
+                      icon: Icons.grid_view_rounded,
+                      title: context.l10n.settingsGuideLayoutTitle,
+                      subtitle: context.l10n.settingsGuideLayoutSubtitle,
+                      groups: [
+                        (null, _guideLayoutTiles(context, theme, isAdmin))
+                      ],
                     ),
-                  );
-                }),
-              ),
+                ]),
+            SettingsGroup(title: context.l10n.settingsGroupAboutAdvanced, children: [
+              ..._aboutTiles(context, theme, isAdmin),
+              if (!kIsWeb) _updatesTile(context),
+              if (isAdmin && !kIsWeb) ..._advancedTiles(context, theme, isAdmin),
             ]),
-            // --------------- ADVANCED (admin only, last) ---------------
-            if (isAdmin && !kIsWeb)
-              SettingsGroup(title: 'Advanced', children: [
-                InfoTooltip(
-                  id: 'settings_power_tools',
-                  title: 'Power User Tools',
-                  body: 'Tools for checking and tuning your connection: '
-                      'your device and public IP addresses, connection '
-                      'type, VPN and DNS — handy when a provider has '
-                      'trouble reaching you.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.tune),
-                    title: 'Power User Tools',
-                    subtitle: Text('Network info for troubleshooting',
-                        style: theme.textTheme.bodySmall),
-                    onTap: () => context.push('/settings/power-tools'),
-                  ),
-                ),
-                InfoTooltip(
-                  id: 'settings_anonymous_reports',
-                  title: 'Anonymous Reports',
-                  body: 'Optionally send an anonymous report when the app '
-                      'crashes or freezes, so problems get fixed faster. Off unless you '
-                      'turn it on, and you can see exactly what is sent.',
-                  child: _NavTile(
-                    leading: const Icon(Icons.bug_report_outlined),
-                    title: 'Anonymous Reports',
-                    subtitle: Consumer(builder: (context, ref, _) {
-                      final on =
-                          ref.watch(statsChoiceProvider) == StatsChoice.on;
-                      return Text(on ? 'On' : 'Off',
-                          style: theme.textTheme.bodySmall);
-                    }),
-                    onTap: () => context.push('/settings/anonymous-reports'),
-                  ),
-                ),
-              ]),
             const SizedBox(height: 32),
           ],
-        ),
+        )),
       ),
     );
   }
+
+  /// A row that opens a page of related settings (keeps the main list short).
+  Widget _pageTile(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required List<(String?, List<Widget>)> groups,
+  }) {
+    return _NavTile(
+      leading: Icon(icon),
+      title: title,
+      subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => _SubPage(title: title, groups: groups))),
+    );
+  }
+
+  /// Updates: check now, and whether the app checks by itself.
+  Widget _updatesTile(BuildContext context) {
+    return StatefulBuilder(builder: (context, setLocal) {
+      return Consumer(builder: (context, ref, _) {
+        final prefs = ref.watch(appPreferencesProvider).value;
+        final auto = prefs?.autoUpdateCheck ?? true;
+        return InfoTooltip(
+          id: 'settings_check_updates',
+          title: context.l10n.settingsUpdatesTitle,
+          body: context.l10n.settingsUpdatesBody,
+          child: _NavTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: context.l10n.settingsUpdatesTitle,
+            subtitle: Text(auto ? context.l10n.settingsUpdatesAutoOn : context.l10n.settingsUpdatesManual,
+                style: Theme.of(context).textTheme.bodySmall),
+            onTap: () async {
+              final check = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => StatefulBuilder(
+                  builder: (ctx, setDialog) => AlertDialog(
+                    title: Text(context.l10n.settingsUpdatesTitle),
+                    content: _ToggleTile(
+                      icon: Icons.update,
+                      title: context.l10n.settingsUpdatesCheckAuto,
+                      value: prefs?.autoUpdateCheck ?? true,
+                      onChanged: (v) async {
+                        await prefs?.setAutoUpdateCheck(v);
+                        setDialog(() {});
+                      },
+                    ),
+                    actions: [
+                      TvActivatable(
+                        onTap: () => Navigator.of(ctx).pop(false),
+                        builder: (onTap) => TextButton(
+                            onPressed: onTap, child: Text(context.l10n.settingsUpdatesClose)),
+                      ),
+                      TvActivatable(
+                        autofocus: true,
+                        onTap: () => Navigator.of(ctx).pop(true),
+                        builder: (onTap) => FilledButton(
+                            onPressed: onTap, child: Text(context.l10n.settingsUpdatesCheckNow)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+              setLocal(() {});
+              if (check == true && context.mounted) {
+                await checkForUpdateManually(context);
+              }
+            },
+          ),
+        );
+      });
+    });
+  }
+
+  List<Widget> _accountTiles(BuildContext context, ThemeData theme, Profile? profile) => [
+    InfoTooltip(
+      id: 'settings_profile',
+      title: context.l10n.settingsProfileTitle,
+      body: context.l10n.settingsProfileBody,
+      child: _NavTile(
+        autofocus: true,
+        leading: profile != null
+            ? ProfileAvatar(
+                emoji: profile.avatarEmoji, name: profile.name)
+            : const Icon(Icons.person_outline),
+        title: profile?.name ?? context.l10n.settingsProfileTitle,
+        subtitle: Text(
+          profile == null
+              ? context.l10n.settingsProfileNone
+              : context.l10n.settingsProfileSubtitle(profile.isAdmin
+                  ? 'admin'
+                  : profile.isKidsProfile
+                      ? 'kids'
+                      : 'standard'),
+          style: theme.textTheme.bodySmall,
+        ),
+        onTap: () => context.push('/settings/profiles'),
+      ),
+    ),
+    Consumer(builder: (context, ref, _) {
+      final all = ref.watch(allProfilesProvider);
+      final count = all.value?.length ?? 0;
+      if (count <= 1) return const SizedBox.shrink();
+      return InfoTooltip(
+        id: 'settings_switch_profile',
+        title: context.l10n.settingsSwitchProfileTitle,
+        body: context.l10n.settingsSwitchProfileBody,
+        child: _NavTile(
+          leading: const Icon(Icons.switch_account_outlined),
+          title: context.l10n.settingsSwitchProfileTitle,
+          subtitle: Text(context.l10n.settingsProfilesAvailable(count),
+              style: theme.textTheme.bodySmall),
+          onTap: () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (_) => ProfilePickerScreen(
+              onPicked: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
+      );
+    }),
+      ];
+
+  List<Widget> _parentalTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_parental',
+      title: context.l10n.settingsParentalTitle,
+      body: context.l10n.settingsParentalBody,
+      child: _NavTile(
+        leading: const Icon(Icons.family_restroom_outlined),
+        title: context.l10n.settingsParentalTitle,
+        subtitle: Text(
+          context.l10n.settingsParentalSubtitle,
+          style: theme.textTheme.bodySmall,
+        ),
+        onTap: () => context.push('/settings/parental'),
+      ),
+    ),
+      ];
+
+  List<Widget> _playlistTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final sources = ref.watch(allSourcesProvider);
+      return InfoTooltip(
+        id: 'settings_sources',
+        title: context.l10n.settingsPlaylistsTitle,
+        body: context.l10n.settingsPlaylistsBody,
+        child: _NavTile(
+          leading: const Icon(Icons.playlist_play_outlined),
+          title: context.l10n.settingsPlaylistsTitle,
+          subtitle: sources.when(
+            loading: () => null,
+            error: (_, __) => null,
+            data: (list) => Text(
+              list.isEmpty
+                  ? context.l10n.settingsPlaylistsNone
+                  : context.l10n.settingsPlaylistsCount(list.length),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          onTap: () => _openSourcesPage(context),
+        ),
+      );
+    }),
+    const RefreshNowTile(),
+      ];
+
+  List<Widget> _backupTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_backup',
+      title: context.l10n.settingsBackupTitle,
+      body: context.l10n.settingsBackupBody,
+      child: _NavTile(
+        leading: const Icon(Icons.backup_outlined),
+        title: context.l10n.settingsBackupTitle,
+        subtitle: Text(
+          context.l10n.settingsBackupSubtitle,
+          style: theme.textTheme.bodySmall,
+        ),
+        onTap: () => context.push('/settings/backup'),
+      ),
+    ),
+      ];
+
+  // Background work (auto-refresh, notifications) does not exist in a browser.
+  List<Widget> _autoRefreshTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final hours = ref.watch(refreshIntervalHoursProvider);
+      return InfoTooltip(
+        id: 'settings_auto_refresh',
+        title: context.l10n.settingsAutoRefreshTitle,
+        body: context.l10n.settingsAutoRefreshBody,
+        child: _NavTile(
+          leading: const Icon(Icons.autorenew),
+          title: context.l10n.settingsAutoRefreshTitle,
+          subtitle: Text(
+            hours > 0 && ref.watch(refreshNotificationsEnabledProvider)
+              ? context.l10n.settingsAutoRefreshNotifies(
+                  _refreshIntervalLabel(context, hours))
+              : _refreshIntervalLabel(context, hours),
+            style: theme.textTheme.bodySmall,
+          ),
+          onTap: () => _showAutoRefreshDialog(context, ref, hours),
+        ),
+      );
+    }),
+      ];
+
+  List<Widget> _guideDataTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_guide_data',
+      title: context.l10n.settingsGuideDataTitle,
+      body: context.l10n.settingsGuideDataBody,
+      child: _NavTile(
+        leading: const Icon(Icons.event_note_outlined),
+        title: context.l10n.settingsGuideDataTitle,
+        subtitle: Text(context.l10n.settingsGuideDataSubtitle,
+            style: theme.textTheme.bodySmall),
+        onTap: () => context.push('/settings/guide-data'),
+      ),
+    ),
+      ];
+
+  List<Widget> _extraGuideTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_extra_guides',
+      title: context.l10n.settingsExtraGuidesTitle,
+      body: context.l10n.settingsExtraGuidesBody,
+      child: _NavTile(
+        leading: const Icon(Icons.event_note_outlined),
+        title: context.l10n.settingsExtraGuidesTitle,
+        subtitle: Text(
+          context.l10n.settingsExtraGuidesSubtitle,
+          style: theme.textTheme.bodySmall,
+        ),
+        onTap: () => context.push('/settings/extra-guides'),
+      ),
+    ),
+      ];
+
+  List<Widget> _askStartOverTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final ask = ref.watch(askStartOverProvider);
+      return InfoTooltip(
+        id: 'settings_ask_start_over',
+        title: context.l10n.settingsAskStartOverTitle,
+        body: context.l10n.settingsAskStartOverBody,
+        child: _ToggleTile(
+          icon: Icons.history_rounded,
+          title: context.l10n.settingsAskStartOverTitle,
+          value: ask,
+          onChanged: (v) async {
+            final prefs =
+                await ref.read(appPreferencesProvider.future);
+            await setAskStartOver(ref, v, prefs);
+          },
+        ),
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final pipEnabled = ref.watch(pipEnabledProvider);
+      return InfoTooltip(
+        id: 'settings_pip',
+        title: context.l10n.settingsPipTitle,
+        body: context.l10n.settingsPipBody,
+        child: _ToggleTile(
+          icon: Icons.picture_in_picture_alt_outlined,
+          title: context.l10n.settingsPipTitle,
+          value: pipEnabled,
+          onChanged: (v) async {
+            final prefs =
+                await ref.read(appPreferencesProvider.future);
+            await setPipEnabled(ref, v, prefs);
+          },
+        ),
+      );
+    }),
+    if (!kIsWeb)
+    Consumer(builder: (context, ref, _) {
+      final notifyEnabled =
+          ref.watch(mediaNotificationEnabledProvider);
+      return InfoTooltip(
+        id: 'settings_media_notification',
+        title: context.l10n.settingsMediaNotificationTitle,
+        body: context.l10n.settingsMediaNotificationBody,
+        child: _ToggleTile(
+          icon: Icons.notifications_active_outlined,
+          title: context.l10n.settingsMediaNotificationTitle,
+          value: notifyEnabled,
+          onChanged: (v) async {
+            final prefs =
+                await ref.read(appPreferencesProvider.future);
+            await setMediaNotificationEnabled(ref, v, prefs);
+          },
+        ),
+      );
+    }),
+    // Android Auto video add-on (phones; installing apps is
+    // an admin job).
+    if (isAdmin && !kIsWeb && Platform.isAndroid && !PlatformHelper.isTVDevice)
+      const CarVideoAddonTile(),
+      ];
+
+  List<Widget> _playerTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final seconds = ref.watch(skipSecondsProvider);
+      return _ChoiceTile(
+        icon: Icons.forward_10_rounded,
+        title: context.l10n.settingsSkipButtonsTitle,
+        options: const [5, 10, 30],
+        current: seconds,
+        label: (v) => context.l10n.settingsSecondsChoice(v),
+        onPicked: (v) async {
+          final prefs = await ref.read(appPreferencesProvider.future);
+          await setSkipSeconds(ref, v, prefs);
+        },
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final seconds = ref.watch(panelTimeoutProvider);
+      return _ChoiceTile(
+        icon: Icons.timer_outlined,
+        title: context.l10n.settingsHideControlsTitle,
+        options: const [3, 4, 6, 8, 12],
+        current: seconds,
+        label: (v) => context.l10n.settingsSecondsChoice(v),
+        onPicked: (v) async {
+          final prefs = await ref.read(appPreferencesProvider.future);
+          await setPanelTimeout(ref, v, prefs);
+        },
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final keys = ref.watch(seekKeysProvider);
+      return _ChoiceTile(
+        icon: Icons.keyboard_double_arrow_right_rounded,
+        title: context.l10n.settingsSeekKeysTitle,
+        options: const ['media', 'leftRight', 'upDown'],
+        current: keys,
+        label: (v) => switch (v) {
+          'leftRight' => context.l10n.settingsSeekKeysLeftRight,
+          'upDown' => context.l10n.settingsSeekKeysUpDown,
+          _ => context.l10n.settingsSeekKeysMedia,
+        },
+        onPicked: (v) async {
+          final prefs = await ref.read(appPreferencesProvider.future);
+          await setSeekKeys(ref, v, prefs);
+        },
+      );
+    }),
+      ];
+
+  List<Widget> _startupTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final on = ref.watch(lastChannelOnStartProvider);
+      return InfoTooltip(
+        id: 'settings_last_channel_on_start',
+        title: context.l10n.settingsLastChannelTooltipTitle,
+        body: context.l10n.settingsLastChannelBody,
+        child: _ToggleTile(
+          icon: Icons.live_tv_outlined,
+          title: context.l10n.settingsLastChannelTitle,
+          value: on,
+          onChanged: (v) async {
+            final prefs =
+                await ref.read(appPreferencesProvider.future);
+            await setLastChannelOnStart(ref, v, prefs);
+          },
+        ),
+      );
+    }),
+    // TV: open the app by itself (needs "Display over other apps").
+    if (PlatformHelper.isTVDevice) ...[
+      Consumer(builder: (context, ref, _) {
+        return InfoTooltip(
+          id: 'settings_start_on_boot',
+          title: context.l10n.settingsStartOnBootTitle,
+          body: context.l10n.settingsStartOnBootBody,
+          child: _ToggleTile(
+            icon: Icons.power_settings_new_rounded,
+            title: context.l10n.settingsStartOnBootTitle,
+            value: ref.watch(startOnBootProvider),
+            onChanged: (v) async {
+              final prefs =
+                  await ref.read(appPreferencesProvider.future);
+              await setStartup(ref, prefs, boot: v);
+              if (v && context.mounted) await _askOverlay(context);
+            },
+          ),
+        );
+      }),
+      Consumer(builder: (context, ref, _) {
+        return InfoTooltip(
+          id: 'settings_start_on_wake',
+          title: context.l10n.settingsStartOnWakeTitle,
+          body: context.l10n.settingsStartOnWakeBody,
+          child: _ToggleTile(
+            icon: Icons.bedtime_outlined,
+            title: context.l10n.settingsStartOnWakeTitle,
+            value: ref.watch(startOnWakeProvider),
+            onChanged: (v) async {
+              final prefs =
+                  await ref.read(appPreferencesProvider.future);
+              await setStartup(ref, prefs, wake: v);
+              if (v && context.mounted) await _askOverlay(context);
+            },
+          ),
+        );
+      }),
+    ],
+      ];
+
+  List<Widget> _channelListTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final sort = ref.watch(contentSortProvider);
+      return InfoTooltip(
+        id: 'settings_sort_order',
+        title: context.l10n.settingsSortOrderTitle,
+        body: context.l10n.settingsSortOrderBody,
+        child: _NavTile(
+          leading: const Icon(Icons.sort),
+          title: context.l10n.settingsSortOrderTitle,
+          subtitle: Text(
+            sort == 'az'
+                ? context.l10n.settingsSortAz
+                : sort == 'custom'
+                    ? 'My order'
+                    : context.l10n.settingsSortProvider,
+            style: theme.textTheme.bodySmall,
+          ),
+          onTap: () => _showSortOrderDialog(context, ref, sort),
+        ),
+      );
+    }),
+    if (PlatformHelper.isTV(context))
+      _NavTile(
+        leading: const Icon(Icons.qr_code_2_rounded),
+        title: 'Organise from Your Phone',
+        subtitle: Text('Sort, hide and rename with your phone',
+            style: theme.textTheme.bodySmall),
+        onTap: () => showOrganizerDialog(context,
+            accent: Theme.of(context).colorScheme.primary),
+      ),
+    _NavTile(
+      leading: const Icon(Icons.low_priority_rounded),
+      title: 'Arrange Categories',
+      subtitle: Text('Put categories in your own order',
+          style: theme.textTheme.bodySmall),
+      onTap: () => context.push('/settings/arrange-categories'),
+    ),
+    _NavTile(
+      leading: const Icon(Icons.swap_vert_rounded),
+      title: 'Arrange Channels',
+      subtitle: Text('Put channels in your own order',
+          style: theme.textTheme.bodySmall),
+      onTap: () => context.push('/settings/arrange-channels'),
+    ),
+    if (isAdmin)
+      InfoTooltip(
+        id: 'settings_hidden_cats',
+        title: context.l10n.settingsHiddenCategoriesTitle,
+        body: context.l10n.settingsHiddenCategoriesBody,
+        child: _NavTile(
+          leading: const Icon(Icons.visibility_off_outlined),
+          title: context.l10n.settingsHiddenCategoriesTitle,
+          onTap: () => _showHiddenCategoriesPage(context),
+        ),
+      ),
+    Consumer(
+      builder: (context, ref, _) => _NavTile(
+        leading: const Icon(Icons.restart_alt_rounded),
+        title: context.l10n.settingsResetCategoriesTitle,
+        onTap: () => _resetCategories(context, ref),
+      ),
+    ),
+    Consumer(builder: (context, ref, _) {
+      final count =
+          ref.watch(channelCustomProvider.select((c) => c.hidden.length));
+      return InfoTooltip(
+        id: 'settings_hidden_channels',
+        title: context.l10n.settingsHiddenChannelsTitle,
+        body: context.l10n.settingsHiddenChannelsBody,
+        child: _NavTile(
+          leading: const Icon(Icons.block_outlined),
+          title: context.l10n.settingsHiddenChannelsTitle,
+          subtitle: Text(
+            count == 0
+                ? context.l10n.settingsHiddenChannelsNone
+                : context.l10n.settingsHiddenChannelsCount(count),
+            style: theme.textTheme.bodySmall,
+          ),
+          onTap: () => _showHiddenChannelsPage(context),
+        ),
+      );
+    }),
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.star_outline_rounded,
+          title: context.l10n.settingsShowFavorites,
+          provider: showFavoritesCategoryProvider,
+          save: (p, v) => p.setShowFavoritesCategory(v),
+        )),
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.history_rounded,
+          title: context.l10n.settingsShowRecent,
+          provider: showRecentCategoryProvider,
+          save: (p, v) => p.setShowRecentCategory(v),
+        )),
+    if (PlatformHelper.isTVDevice) ...[
+      Consumer(builder: (context, ref, _) => _liveToggle(
+            ref,
+            icon: Icons.live_tv_outlined,
+            title: context.l10n.settingsShowAllChannels,
+            provider: showAllCategoryProvider,
+            save: (p, v) => p.setShowAllCategory(v),
+          )),
+    ],
+      ];
+
+  List<Widget> _guideLayoutTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.badge_outlined,
+          title: context.l10n.settingsGuideShowNames,
+          provider: guideShowNamesProvider,
+          save: (p, v) => p.setGuideShowNames(v),
+        )),
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.format_line_spacing_rounded,
+          title: context.l10n.settingsGuideTwoLineNames,
+          provider: guideTwoLineNamesProvider,
+          save: (p, v) => p.setGuideTwoLineNames(v),
+        )),
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.view_agenda_outlined,
+          title: context.l10n.settingsGuideTwoLineTitles,
+          provider: guideTwoLineTitlesProvider,
+          save: (p, v) => p.setGuideTwoLineTitles(v),
+        )),
+    Consumer(builder: (context, ref, _) => _liveToggle(
+          ref,
+          icon: Icons.graphic_eq_rounded,
+          title: context.l10n.settingsGuideHighlightPlaying,
+          provider: guideHighlightPlayingProvider,
+          save: (p, v) => p.setGuideHighlightPlaying(v),
+        )),
+      ];
+
+  List<Widget> _appearanceTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    Consumer(builder: (context, ref, _) {
+      final pref = ref.watch(languageProvider);
+      return _NavTile(
+        leading: const Icon(Icons.language_rounded),
+        title: AppLocalizations.of(context).languageTitle,
+        subtitle: Text(languageLabel(context, pref),
+            style: theme.textTheme.bodySmall),
+        onTap: () => showLanguagePicker(context, ref),
+      );
+    }),
+    // A child can't change the look: the admin sets it for them.
+    Consumer(builder: (context, ref, _) {
+      final profile = ref.watch(activeProfileProvider).value;
+      if (profile?.isKidsProfile ?? false) return const SizedBox.shrink();
+      final preset = ref.watch(themePresetProvider);
+      return _NavTile(
+        leading: const Icon(Icons.palette_outlined),
+        title: AppLocalizations.of(context).themeTitle,
+        subtitle: Text(themeName(AppLocalizations.of(context), preset),
+            style: theme.textTheme.bodySmall),
+        onTap: () => showThemePicker(context, ref),
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final accent = ref.watch(accentColorProvider);
+      // Looks with their own colours (Retro Cable) ignore the accent.
+      final themeOwnsColours = ref.watch(themePresetProvider).fixedColours;
+      return InfoTooltip(
+        id: 'settings_accent_color',
+        title: context.l10n.settingsAccentColorTitle,
+        body: context.l10n.settingsAccentColorBody,
+        child: _NavTile(
+          leading: CircleAvatar(
+            radius: 20,
+            backgroundColor: accent.withValues(alpha: 0.14),
+            child: CircleAvatar(backgroundColor: accent, radius: 10),
+          ),
+          title: context.l10n.settingsAccentColorTitle,
+          subtitle: Text(
+            themeOwnsColours
+                ? context.l10n.settingsAccentSetByTheme
+                : _accentName(
+                    context,
+                    AppTheme.accentSwatches
+                        .firstWhere((s) => s.color == accent,
+                            orElse: () => (label: 'Custom', color: accent))
+                        .label),
+            style: theme.textTheme.bodySmall,
+          ),
+          onTap: themeOwnsColours
+              ? () {}
+              : () => _showAccentColorPicker(context, ref, accent),
+        ),
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final scale = ref.watch(fontScaleProvider);
+      return _ChoiceTile(
+        icon: Icons.text_fields_rounded,
+        title: context.l10n.settingsTextSizeTitle,
+        options: const [0.85, 1.0, 1.15, 1.3],
+        current: scale,
+        label: (v) => switch (v) {
+          0.85 => context.l10n.settingsTextSizeSmall,
+          1.15 => context.l10n.settingsTextSizeLarge,
+          1.3 => context.l10n.settingsTextSizeExtraLarge,
+          _ => context.l10n.settingsTextSizeDefault,
+        },
+        onPicked: (v) async {
+          final prefs = await ref.read(appPreferencesProvider.future);
+          await setFontScale(ref, v, prefs);
+        },
+      );
+    }),
+    Consumer(builder: (context, ref, _) {
+      final mode = ref.watch(overlayOpacityProvider);
+      return _ChoiceTile(
+        icon: Icons.opacity_rounded,
+        title: context.l10n.settingsPlayerTransparencyTitle,
+        options: const ['solid', 'normal', 'clear', 'veryclear'],
+        current: mode,
+        label: (v) => switch (v) {
+          'solid' => context.l10n.settingsPlayerTransparencySolid,
+          'clear' => context.l10n.settingsPlayerTransparencyClear,
+          'veryclear' => context.l10n.settingsPlayerTransparencyVeryClear,
+          _ => context.l10n.settingsPlayerTransparencyDefault,
+        },
+        onPicked: (v) async {
+          final prefs = await ref.read(appPreferencesProvider.future);
+          await setOverlayOpacity(ref, v, prefs);
+        },
+      );
+    }),
+    if (kIsWeb)
+      InfoTooltip(
+        id: 'settings_reduce_animations',
+        title: 'Reduce Animations',
+        body: 'Stops the screens from sliding and fading, and keeps '
+            'the menu bar and the Live TV categories open instead of '
+            'folding away and reopening on their own.',
+        child: Consumer(builder: (context, ref, _) {
+          return ValueListenableBuilder<bool>(
+            valueListenable: reduceAnimationsSetting,
+            builder: (context, on, _) => _ToggleTile(
+              icon: Icons.motion_photos_off_outlined,
+              title: 'Reduce Animations',
+              value: on,
+              onChanged: (v) async {
+                final prefs = await ref.read(appPreferencesProvider.future);
+                await setReduceAnimations(v, prefs);
+              },
+            ),
+          );
+        }),
+      ),
+    InfoTooltip(
+      id: 'settings_clean_names',
+      title: context.l10n.settingsCleanNamesTitle,
+      body: context.l10n.settingsCleanNamesBody,
+      child: Consumer(builder: (context, ref, _) {
+        return _ToggleTile(
+          icon: Icons.auto_fix_high_outlined,
+          title: context.l10n.settingsCleanNamesTitle,
+          value: ref.watch(cleanNamesProvider),
+          onChanged: (v) async {
+            final prefs =
+                await ref.read(appPreferencesProvider.future);
+            await setCleanNames(ref, v, prefs);
+          },
+        );
+      }),
+    ),
+      ];
+
+  List<Widget> _aboutTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_about',
+      title: context.l10n.settingsAboutTitle,
+      body: context.l10n.settingsAboutBody,
+      child: FutureBuilder<PackageInfo>(
+        future: PackageInfo.fromPlatform(),
+        builder: (context, snap) {
+          final version = snap.hasData
+              ? context.l10n.settingsAboutVersion(snap.data!.version)
+              : 'OpenIPTV';
+          return _NavTile(
+            leading: const Icon(Icons.info_outline),
+            title: context.l10n.settingsAboutTitle,
+            subtitle: Text(version, style: theme.textTheme.bodySmall),
+            showChevron: false,
+            onTap: () => _showAboutDialog(context, snap.data),
+          );
+        },
+      ),
+    ),
+      ];
+
+  List<Widget> _advancedTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
+    InfoTooltip(
+      id: 'settings_power_tools',
+      title: context.l10n.settingsPowerToolsTitle,
+      body: context.l10n.settingsPowerToolsBody,
+      child: _NavTile(
+        leading: const Icon(Icons.tune),
+        title: context.l10n.settingsPowerToolsTitle,
+        subtitle: Text(context.l10n.settingsPowerToolsSubtitle,
+            style: theme.textTheme.bodySmall),
+        onTap: () => context.push('/settings/power-tools'),
+      ),
+    ),
+    InfoTooltip(
+      id: 'settings_anonymous_reports',
+      title: context.l10n.settingsAnonReportsTitle,
+      body: context.l10n.settingsAnonReportsBody,
+      child: _NavTile(
+        leading: const Icon(Icons.bug_report_outlined),
+        title: context.l10n.settingsAnonReportsTitle,
+        subtitle: Consumer(builder: (context, ref, _) {
+          final on =
+              ref.watch(statsChoiceProvider) == StatsChoice.on;
+          return Text(on ? context.l10n.settingsOn : context.l10n.settingsOff,
+              style: theme.textTheme.bodySmall);
+        }),
+        onTap: () => context.push('/settings/anonymous-reports'),
+      ),
+    ),
+      ];
 
   void _openSourcesPage(BuildContext context) {
     // Sources management: show a simple list with delete + refresh options.
@@ -541,12 +939,12 @@ class SettingsScreen extends ConsumerWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Content Sort Order'),
+        title: Text(context.l10n.settingsSortOrderTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _DialogChoice(
-              label: 'Provider order',
+              label: context.l10n.settingsSortProvider,
               selected: current == 'provider',
               onTap: () async {
                 Navigator.of(ctx).pop();
@@ -554,11 +952,19 @@ class SettingsScreen extends ConsumerWidget {
               },
             ),
             _DialogChoice(
-              label: 'A–Z',
+              label: context.l10n.settingsSortAz,
               selected: current == 'az',
               onTap: () async {
                 Navigator.of(ctx).pop();
                 await setContentSort(ref, 'az', prefs);
+              },
+            ),
+            _DialogChoice(
+              label: 'My order',
+              selected: current == 'custom',
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await setContentSort(ref, 'custom', prefs);
               },
             ),
           ],
@@ -567,26 +973,18 @@ class SettingsScreen extends ConsumerWidget {
           TvActivatable(
             onTap: () => Navigator.of(ctx).pop(),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Cancel')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
           ),
         ],
       ),
     );
   }
 
-  String _refreshIntervalLabel(int hours) {
-    switch (hours) {
-      case 2:
-        return 'Every 2 hours';
-      case 6:
-        return 'Every 6 hours';
-      case 12:
-        return 'Every 12 hours';
-      case 24:
-        return 'Every 24 hours';
-      default:
-        return 'Off';
-    }
+  String _refreshIntervalLabel(BuildContext context, int hours) {
+    return switch (hours) {
+      2 || 6 || 12 || 24 => context.l10n.settingsAutoRefreshEvery(hours),
+      _ => context.l10n.settingsAutoRefreshOff,
+    };
   }
 
   Future<void> _showAutoRefreshDialog(
@@ -596,22 +994,37 @@ class SettingsScreen extends ConsumerWidget {
     final selected = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Auto-Refresh'),
+        title: Text(context.l10n.settingsAutoRefreshTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [0, 2, 6, 12, 24]
-              .map((hours) => _DialogChoice(
-                    label: _refreshIntervalLabel(hours),
-                    selected: current == hours,
-                    onTap: () => Navigator.of(ctx).pop(hours),
-                  ))
-              .toList(),
+          children: [
+            for (final hours in [0, 2, 6, 12, 24])
+              _DialogChoice(
+                label: _refreshIntervalLabel(context, hours),
+                selected: current == hours,
+                onTap: () => Navigator.of(ctx).pop(hours),
+              ),
+            // Only meaningful while auto-refresh is on.
+            if (current > 0) ...[
+              const Divider(),
+              Consumer(builder: (context, ref, _) {
+                return _ToggleTile(
+                  icon: Icons.notifications_outlined,
+                  title: context.l10n.settingsAutoRefreshNotifyTitle,
+                  value: ref.watch(refreshNotificationsEnabledProvider),
+                  onChanged: (v) async {
+                    await setRefreshNotificationsEnabled(ref, v, prefs);
+                  },
+                );
+              }),
+            ],
+          ],
         ),
         actions: [
           TvActivatable(
             onTap: () => Navigator.of(ctx).pop(),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Cancel')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
           ),
         ],
       ),
@@ -635,10 +1048,9 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _runAutoRefreshPermissionFlow(BuildContext context) async {
     final wantsNotifications = await _askPermission(
       context,
-      title: 'Stay Informed',
-      body: 'Allow notifications so OpenIPTV can let you know when a '
-          'background refresh finishes or runs into a problem?',
-      confirmLabel: 'Allow',
+      title: context.l10n.settingsStayInformedTitle,
+      body: context.l10n.settingsStayInformedBody,
+      confirmLabel: context.l10n.settingsAllow,
     );
     if (wantsNotifications) {
       await requestNotificationPermission();
@@ -647,11 +1059,9 @@ class SettingsScreen extends ConsumerWidget {
 
     final wantsBatteryExemption = await _askPermission(
       context,
-      title: 'Reliable Background Refresh',
-      body: 'Some phones aggressively limit background apps to save '
-          'battery, which can delay auto-refresh. Exempting OpenIPTV '
-          'from battery optimization makes refreshes more reliable.',
-      confirmLabel: 'Continue',
+      title: context.l10n.settingsReliableRefreshTitle,
+      body: context.l10n.settingsReliableRefreshBody,
+      confirmLabel: context.l10n.settingsContinue,
     );
     if (wantsBatteryExemption) {
       await requestBatteryOptimizationExemption();
@@ -675,7 +1085,7 @@ class SettingsScreen extends ConsumerWidget {
           TvActivatable(
             onTap: () => Navigator.of(ctx).pop(false),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Not Now')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonNotNow)),
           ),
           TvActivatable(
             autofocus: true,
@@ -700,7 +1110,7 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-              child: Text('Accent Color',
+              child: Text(context.l10n.settingsAccentColorTitle,
                   style: Theme.of(ctx).textTheme.titleMedium),
             ),
             Padding(
@@ -713,7 +1123,10 @@ class SettingsScreen extends ConsumerWidget {
                   final swatch = entry.value;
                   final selected = swatch.color == current;
                   return TvFocusable(
-                    autofocus: i == 0,
+                    // The remote starts on the current colour.
+                    autofocus: AppTheme.accentSwatches.any((w) => w.color == current)
+                        ? selected
+                        : i == 0,
                     borderRadius: BorderRadius.circular(12),
                     onTap: () async {
                       Navigator.of(ctx).pop();
@@ -742,7 +1155,7 @@ class SettingsScreen extends ConsumerWidget {
                               : null,
                         ),
                         const SizedBox(height: 6),
-                        Text(swatch.label,
+                        Text(_accentName(context, swatch.label),
                             style: Theme.of(ctx).textTheme.bodySmall),
                       ],
                     ),
@@ -756,29 +1169,55 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  /// Back to the provider's Live TV category names and order, for the
-  /// active profile (hold OK / long-press on a category changes them).
-  Future<void> _resetCategories(BuildContext context, WidgetRef ref) async {
-    final profile = ref.read(activeProfileProvider).valueOrNull;
-    if (profile == null) return;
-    final ok = await showDialog<bool>(
+  /// Starting the app by itself needs Android's "Display over other apps"
+  /// permission. If it isn't allowed yet, explain and offer the system screen.
+  Future<void> _askOverlay(BuildContext context) async {
+    if (await canDrawOverOtherApps()) return;
+    if (!context.mounted) return;
+    final open = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Reset Category Names and Order?'),
-        content: const Text(
-            'Live TV categories go back to the names and order your '
-            'playlist gives them. Hidden categories stay hidden.'),
+        title: Text(context.l10n.settingsOverlayDialogTitle),
+        content: Text(context.l10n.settingsOverlayDialogBody),
         actions: [
           TvActivatable(
             onTap: () => Navigator.of(dialogContext).pop(false),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Cancel')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonNotNow)),
           ),
           TvActivatable(
             autofocus: true,
             onTap: () => Navigator.of(dialogContext).pop(true),
+            builder: (onTap) => FilledButton(
+                onPressed: onTap, child: Text(context.l10n.settingsOverlayOpenSettings)),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await requestOverlayPermission();
+  }
+
+  /// Back to the provider's Live TV category names and order, for the
+  /// active profile (hold OK / long-press on a category changes them).
+  Future<void> _resetCategories(BuildContext context, WidgetRef ref) async {
+    final profile = ref.read(activeProfileProvider).value;
+    if (profile == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.l10n.settingsResetCategoriesDialogTitle),
+        content: Text(context.l10n.settingsResetCategoriesDialogBody),
+        actions: [
+          TvActivatable(
+            autofocus: true,
+            onTap: () => Navigator.of(dialogContext).pop(false),
             builder: (onTap) =>
-                FilledButton(onPressed: onTap, child: const Text('Reset')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
+          ),
+          TvActivatable(
+            onTap: () => Navigator.of(dialogContext).pop(true),
+            builder: (onTap) =>
+                FilledButton(onPressed: onTap, child: Text(context.l10n.settingsReset)),
           ),
         ],
       ),
@@ -788,6 +1227,33 @@ class SettingsScreen extends ConsumerWidget {
         .read(profileServiceProvider)
         .resetCategoryCustomisation(profile.id);
     ref.invalidate(activeProfileProvider);
+  }
+
+  /// A switch for one Live TV option, saved in preferences.
+  Widget _liveToggle(
+    WidgetRef ref, {
+    required IconData icon,
+    required String title,
+    required StateProvider<bool> provider,
+    required Future<void> Function(AppPreferences, bool) save,
+  }) {
+    return _ToggleTile(
+      icon: icon,
+      title: title,
+      value: ref.watch(provider),
+      onChanged: (v) async {
+        final prefs = await ref.read(appPreferencesProvider.future);
+        await setLiveOption(ref, provider, v, (b) => save(prefs, b));
+      },
+    );
+  }
+
+  void _showHiddenChannelsPage(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _HiddenChannelsSheet(),
+    );
   }
 
   void _showHiddenCategoriesPage(BuildContext context) {
@@ -802,15 +1268,39 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       applicationName: 'OpenIPTV',
       applicationVersion: info != null ? info.version : '',
-      applicationLegalese:
-          '© 2026 OpenIPTV contributors. Licensed under GPL-3.0.',
+      applicationLegalese: context.l10n.settingsAboutLegalese,
       children: [
         const SizedBox(height: 16),
-        const Text(
-          'An open-source, ad-free, cross-platform IPTV client. '
-          'No accounts required. No telemetry. No ads. Ever.',
-        ),
+        Text(context.l10n.settingsAboutDescription),
       ],
+    );
+  }
+}
+
+/// A page of related settings opened from the main list.
+class _SubPage extends StatelessWidget {
+  const _SubPage({required this.title, required this.groups});
+
+  final String title;
+
+  /// Group heading (null = none) and its rows.
+  final List<(String?, List<Widget>)> groups;
+
+  @override
+  Widget build(BuildContext context) {
+    return InfoTooltipScope(
+      controller: InfoTooltipController(),
+      child: Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: TvFollowFocus(focusFirst: true, child: ListView(
+          padding: EdgeInsets.only(
+              bottom: 32 + MediaQuery.paddingOf(context).bottom),
+          children: [
+            for (final (heading, rows) in groups)
+              SettingsGroup(title: heading ?? '', children: rows),
+          ],
+        )),
+      ),
     );
   }
 }
@@ -834,14 +1324,16 @@ class _ToggleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TvActivatable(
-      onTap: () => onChanged(!value),
-      builder: (_) => SwitchListTile(
-        secondary: IconBadge(icon: icon),
-        title: Text(title),
-        value: value,
-        onChanged: onChanged,
-        focusNode: null,
+    return InfoGutter(
+      child: TvActivatable(
+        onTap: () => onChanged(!value),
+        builder: (_) => SwitchListTile(
+          secondary: IconBadge(icon: icon),
+          title: Text(title),
+          value: value,
+          onChanged: onChanged,
+          focusNode: null,
+        ),
       ),
     );
   }
@@ -868,18 +1360,78 @@ class _NavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TvActivatable(
-      onTap: onTap,
-      autofocus: autofocus,
-      builder: (onTap) => ListTile(
-        leading: leading is Icon
-            ? IconBadge(icon: (leading as Icon).icon!)
-            : leading,
-        title: Text(title),
-        subtitle: subtitle,
-        trailing: showChevron ? const Icon(Icons.chevron_right) : null,
+    return InfoGutter(
+      child: TvActivatable(
         onTap: onTap,
+        autofocus: autofocus,
+        builder: (onTap) => ListTile(
+          leading: leading is Icon
+              ? IconBadge(icon: (leading as Icon).icon!)
+              : leading,
+          title: Text(title),
+          subtitle: subtitle,
+          trailing: showChevron ? const Icon(Icons.chevron_right) : null,
+          onTap: onTap,
+        ),
       ),
+    );
+  }
+}
+
+/// A settings row that shows its current choice and opens a radio-style
+/// dialog to change it.
+class _ChoiceTile<T> extends StatelessWidget {
+  const _ChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.options,
+    required this.current,
+    required this.label,
+    required this.onPicked,
+  });
+
+  final IconData icon;
+  final String title;
+  final List<T> options;
+  final T current;
+  final String Function(T) label;
+  final Future<void> Function(T) onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    return _NavTile(
+      leading: Icon(icon),
+      title: title,
+      subtitle: Text(
+        label(current),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      onTap: () async {
+        final picked = await showDialog<T>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: options
+                  .map((v) => _DialogChoice(
+                        label: label(v),
+                        selected: v == current,
+                        onTap: () => Navigator.of(ctx).pop(v),
+                      ))
+                  .toList(),
+            ),
+            actions: [
+              TvActivatable(
+                onTap: () => Navigator.of(ctx).pop(),
+                builder: (onTap) =>
+                    TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
+              ),
+            ],
+          ),
+        );
+        if (picked != null && picked != current) await onPicked(picked);
+      },
     );
   }
 }
@@ -901,6 +1453,8 @@ class _DialogChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TvActivatable(
+      // The remote starts on the current choice, not on nothing.
+      autofocus: selected,
       onTap: onTap,
       builder: (onTap) => SimpleDialogOption(
         onPressed: onTap,
@@ -933,6 +1487,18 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
   final _refreshingPlaylist = <String>{};
   final _refreshingEpg = <String>{};
 
+  // One focus node per playlist's menu button, so a moved playlist can take
+  // the remote's focus back (a reorder otherwise drops it).
+  final _menuNodes = <String, FocusNode>{};
+
+  @override
+  void dispose() {
+    for (final n in _menuNodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
   /// The sheet's own messenger: a snackbar sent to the Settings page would
   /// sit behind this modal sheet, where the result can't be read.
   final _messenger = GlobalKey<ScaffoldMessengerState>();
@@ -949,12 +1515,13 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
       await ref.read(sourceManagerProvider).refreshPlaylist(source);
       ref.invalidate(allSourcesProvider);
       if (mounted) {
-        _showMessage('"${source.nickname}" playlist refreshed.');
+        _showMessage(context.l10n.settingsPlaylistRefreshed(source.nickname));
       }
     } catch (e) {
       if (mounted) {
         _showMessage(
-            'Playlist refresh failed: ${friendlySourceErrorMessage(e)}');
+            context.l10n.settingsPlaylistRefreshFailed(
+                friendlySourceErrorMessage(e, context.l10n)));
       }
     } finally {
       if (mounted) setState(() => _refreshingPlaylist.remove(id));
@@ -980,11 +1547,11 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
       source = sources.firstWhere((s) => s.id == id);
       await ref.read(sourceManagerProvider).refreshEpgOnly(source);
       if (mounted) {
-        _showMessage('"${source.nickname}" TV guide refreshed.');
+        _showMessage(context.l10n.settingsGuideRefreshed(source.nickname));
       }
     } catch (e) {
       if (mounted) {
-        _showMessage(friendlyEpgErrorMessage(e));
+        _showMessage(friendlyEpgErrorMessage(e, context.l10n));
       }
     } finally {
       if (mounted) setState(() => _refreshingEpg.remove(id));
@@ -996,25 +1563,23 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Switch Playlist?'),
+        title: Text(context.l10n.settingsSwitchPlaylistTitle),
         content: Text(
           source == null
-              ? 'Show all playlists together?\n\n'
-                  'The channel list, movies, and series will include every playlist.'
-              : 'Switch to "${source.nickname}"?\n\n'
-                  'The channel list, movies, and series will update to show only this playlist.',
+              ? context.l10n.settingsSwitchToAllBody
+              : context.l10n.settingsSwitchToOneBody(source.nickname),
         ),
         actions: [
           TvActivatable(
             onTap: () => Navigator.of(ctx).pop(false),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Cancel')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
           ),
           TvActivatable(
             autofocus: true,
             onTap: () => Navigator.of(ctx).pop(true),
             builder: (onTap) =>
-                FilledButton(onPressed: onTap, child: const Text('Switch')),
+                FilledButton(onPressed: onTap, child: Text(context.l10n.settingsSwitch)),
           ),
         ],
       ),
@@ -1033,22 +1598,21 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Remove Playlist?'),
-        content: Text('This will remove "$nickname" and all its channels, '
-            'movies, and series. This cannot be undone.'),
+        title: Text(context.l10n.settingsRemovePlaylistTitle),
+        content: Text(context.l10n.settingsRemovePlaylistBody(nickname)),
         actions: [
           TvActivatable(
             autofocus: true,
             onTap: () => Navigator.of(ctx).pop(false),
             builder: (onTap) =>
-                TextButton(onPressed: onTap, child: const Text('Cancel')),
+                TextButton(onPressed: onTap, child: Text(context.l10n.commonCancel)),
           ),
           TvActivatable(
             onTap: () => Navigator.of(ctx).pop(true),
             builder: (onTap) => FilledButton(
               onPressed: onTap,
               style: AppTheme.destructiveButtonStyle(ctx),
-              child: const Text('Remove'),
+              child: Text(context.l10n.settingsRemove),
             ),
           ),
         ],
@@ -1080,7 +1644,7 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                 ),
                 const SizedBox(width: 20),
                 Text(
-                  'Removing "$nickname"...',
+                  context.l10n.settingsRemovingPlaylist(nickname),
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                 ),
               ],
@@ -1109,6 +1673,24 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
     }
   }
 
+  // Playlist order is kept in the preferences; the list reloads in the new
+  // order.
+  Future<void> _setOrder(List<String> ids) async {
+    final prefs = await ref.read(appPreferencesProvider.future);
+    await prefs.setPlaylistOrder(ids);
+    ref.invalidate(allSourcesProvider);
+  }
+
+  Future<void> _moveSource(List<Source> sources, Source s, int delta) async {
+    await _setOrder(moveInOrder([for (final x in sources) x.id], s.id, delta));
+    await ref.read(allSourcesProvider.future);
+    // Once the list has been rebuilt in the new order, put the remote's focus
+    // back on the playlist that moved.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _menuNodes[s.id]?.requestFocus();
+    });
+  }
+
   void _showInfoPanel(BuildContext context, Source source) {
     showModalBottomSheet<void>(
       context: context,
@@ -1133,7 +1715,7 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Playlists',
+                Text(context.l10n.settingsPlaylistsTitle,
                     style: Theme.of(context).textTheme.titleLarge),
                 TvActivatable(
                   // TV: something in the sheet must hold the remote, or the
@@ -1150,39 +1732,63 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                   },
                   builder: (onTap) => FilledButton.icon(
                     icon: const Icon(Icons.add),
-                    label: const Text('Add Playlist'),
+                    label: Text(context.l10n.settingsAddPlaylist),
                     onPressed: onTap,
                   ),
                 ),
               ],
             ),
           ),
-          if ((sourcesAsync.valueOrNull?.length ?? 0) > 1)
+          if ((sourcesAsync.value?.length ?? 0) > 1)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'Choose which playlist to browse, or show them all together.',
-                style: Theme.of(context).textTheme.bodySmall,
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.l10n.settingsChoosePlaylistHint,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TvActivatable(
+                    onTap: () => _setOrder(
+                        idsSortedByName(sourcesAsync.value ?? const [])),
+                    builder: (onTap) => TextButton.icon(
+                      icon: const Icon(Icons.sort_by_alpha_rounded, size: 18),
+                      label: const Text('Sort A–Z'),
+                      onPressed: onTap,
+                    ),
+                  ),
+                ],
               ),
             ),
           const Divider(height: 1),
           Expanded(
             child: sourcesAsync.when(
+              // Keep the list on screen while it reloads (a move), or the
+              // remote's focus is lost with it.
+              skipLoadingOnReload: true,
               loading: () => const LoadingView(),
               error: (_, __) =>
-                  const Center(child: Text("Couldn't load playlists.")),
+                  Center(child: Text(context.l10n.settingsPlaylistsLoadError)),
               data: (sources) {
                 if (sources.isEmpty) {
-                  return const Center(child: Text('No playlists yet.'));
+                  return Center(child: Text(context.l10n.settingsPlaylistsEmpty));
                 }
                 final multiSource = sources.length > 1;
                 // With several playlists, a leading "All playlists" row makes
                 // the no-active-playlist state (everything merged) visible
                 // and selectable.
                 final allOffset = multiSource ? 1 : 0;
-                return ListView.builder(
+                return TvFollowFocus(child: ListView.builder(
                   controller: controller,
                   itemCount: sources.length + allOffset,
+                  // A moved playlist keeps its row (and the remote's focus).
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<String>) return null;
+                    final i = sources.indexWhere((s) => s.id == key.value);
+                    return i < 0 ? null : i + allOffset;
+                  },
                   itemBuilder: (context, index) {
                     if (index < allOffset) {
                       final allActive = activeSourceId == null;
@@ -1194,9 +1800,9 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                           leading: _PlaylistBadge(
                               icon: Icons.library_books_outlined,
                               active: allActive),
-                          title: const Text('All playlists'),
+                          title: Text(context.l10n.settingsAllPlaylists),
                           subtitle: Text(
-                            '${sources.length} playlists combined',
+                            context.l10n.settingsPlaylistsCombined(sources.length),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           onTap: onTap,
@@ -1211,6 +1817,9 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                     final isEpgRefreshing = _refreshingEpg.contains(s.id);
                     final isBusy = isPlaylistRefreshing || isEpgRefreshing;
                     return TvRevealOnFocus(
+                      // Keyed so the remote's focus follows a playlist that
+                      // is moved.
+                      key: ValueKey(s.id),
                       child: TvActivatable(
                         // A busy row stays focusable (doing nothing), or the
                         // remote's focus on its refresh button is lost.
@@ -1227,9 +1836,9 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                               s.type == SourceType.xtream
                                   ? 'Xtream Codes'
                                   : LocalPlaylists.isLocal(s.m3uUrl)
-                                      ? 'Playlist file'
-                                      : 'M3U playlist',
-                              if (isActive && multiSource) 'Browsing',
+                                      ? context.l10n.settingsSourceFile
+                                      : context.l10n.settingsSourceM3u,
+                              if (isActive && multiSource) context.l10n.settingsBrowsing,
                             ].join(' · '),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -1239,17 +1848,26 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                             children: [
                               _SourceAction(
                                 icon: Icons.sync_rounded,
-                                tooltip: 'Refresh Playlist',
+                                tooltip: context.l10n.settingsRefreshPlaylistTooltip,
                                 busy: isBusy,
                                 onTap: isBusy
                                     ? null
                                     : () => _refreshPlaylist(s.id),
                               ),
                               _SourceMenu(
+                                focusNode: _menuNodes.putIfAbsent(
+                                    s.id, () => FocusNode()),
                                 enabled: !isBusy,
                                 onEdit: () => _editSource(s),
                                 onInfo: () => _showInfoPanel(context, s),
                                 onRefreshGuide: () => _refreshEpg(s.id),
+                                onMoveUp: multiSource && index - allOffset > 0
+                                    ? () => _moveSource(sources, s, -1)
+                                    : null,
+                                onMoveDown: multiSource &&
+                                        index - allOffset < sources.length - 1
+                                    ? () => _moveSource(sources, s, 1)
+                                    : null,
                                 onRemove: () =>
                                     _confirmDelete(context, s.id, s.nickname),
                               ),
@@ -1259,7 +1877,7 @@ class _SourcesSheetState extends ConsumerState<_SourcesSheet> {
                       ),
                     );
                   },
-                );
+                ));
               },
             ),
           ),
@@ -1304,9 +1922,16 @@ class _SourceMenu extends StatelessWidget {
     required this.onInfo,
     required this.onRefreshGuide,
     required this.onRemove,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.focusNode,
   });
 
+  final FocusNode? focusNode;
   final bool enabled;
+  // Null when the playlist is already first / last (or the only one).
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
   final VoidCallback onEdit;
   final VoidCallback onInfo;
   final VoidCallback onRefreshGuide;
@@ -1330,6 +1955,7 @@ class _SourceMenu extends StatelessWidget {
     }
 
     return TvFocusable(
+      focusNode: focusNode,
       wrapsGesture: false,
       borderRadius: BorderRadius.circular(20),
       onTap: () => enabled ? menuKey.currentState?.showButtonMenu() : null,
@@ -1337,19 +1963,25 @@ class _SourceMenu extends StatelessWidget {
         child: PopupMenuButton<int>(
           key: menuKey,
           enabled: enabled,
-          tooltip: 'More',
+          tooltip: context.l10n.settingsMoreTooltip,
           onSelected: (v) => switch (v) {
             3 => onEdit(),
             0 => onInfo(),
             1 => onRefreshGuide(),
+            4 => onMoveUp?.call(),
+            5 => onMoveDown?.call(),
             _ => onRemove(),
           },
           itemBuilder: (_) => [
-            item(3, Icons.edit_outlined, 'Edit Playlist'),
-            item(0, Icons.info_outline, 'Playlist Info'),
-            item(1, Icons.event_note_outlined, 'Refresh TV Guide'),
+            item(3, Icons.edit_outlined, context.l10n.settingsEditPlaylist),
+            item(0, Icons.info_outline, context.l10n.settingsPlaylistInfo),
+            item(1, Icons.event_note_outlined, context.l10n.settingsRefreshTvGuide),
+            if (onMoveUp != null)
+              item(4, Icons.arrow_upward_rounded, 'Move up'),
+            if (onMoveDown != null)
+              item(5, Icons.arrow_downward_rounded, 'Move down'),
             const PopupMenuDivider(),
-            item(2, Icons.delete_outline, 'Remove', error),
+            item(2, Icons.delete_outline, context.l10n.settingsRemove, error),
           ],
         ),
       ),
@@ -1413,7 +2045,7 @@ class _SourceInfoSheet extends StatefulWidget {
 
 class _SourceInfoSheetState extends State<_SourceInfoSheet> {
   bool _loading = false;
-  String? _error;
+  bool _failed = false;
   Map<String, dynamic>? _userInfo;
   Map<String, dynamic>? _serverInfo;
 
@@ -1426,7 +2058,7 @@ class _SourceInfoSheetState extends State<_SourceInfoSheet> {
   Future<void> _fetchInfo() async {
     setState(() {
       _loading = true;
-      _error = null;
+      _failed = false;
     });
     final client = XtreamClient.fromSource(widget.source);
     try {
@@ -1441,7 +2073,7 @@ class _SourceInfoSheetState extends State<_SourceInfoSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Could not fetch server info.';
+          _failed = true;
           _loading = false;
         });
       }
@@ -1455,7 +2087,7 @@ class _SourceInfoSheetState extends State<_SourceInfoSheet> {
     final epoch = int.tryParse(value.toString());
     if (epoch == null || epoch == 0) return '—';
     final dt = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
-    return formatYmd(dt);
+    return formatDate(dt, Localizations.localeOf(context));
   }
 
   @override
@@ -1477,20 +2109,20 @@ class _SourceInfoSheetState extends State<_SourceInfoSheet> {
               source.type == SourceType.xtream
                   ? 'Xtream Codes'
                   : LocalPlaylists.isLocal(source.m3uUrl)
-                      ? 'Playlist file'
-                      : 'M3U Playlist',
+                      ? context.l10n.settingsSourceFile
+                      : context.l10n.settingsSourceM3u,
               style: theme.textTheme.bodySmall,
             ),
             const Divider(height: 28),
             if (source.type == SourceType.m3u) ...[
               LocalPlaylists.isLocal(source.m3uUrl)
-                  ? const _InfoRow('Source', 'File saved on this device')
+                  ? _InfoRow(context.l10n.settingsInfoSource, context.l10n.settingsInfoFileSaved)
                   : _InfoRow('URL', redactUrl(source.m3uUrl ?? '—')),
               if (source.epgUrl != null)
-                _InfoRow('EPG URL', redactUrl(source.epgUrl!)),
+                _InfoRow(context.l10n.settingsInfoGuideUrl, redactUrl(source.epgUrl!)),
               _InfoRow(
-                'Last refreshed',
-                lastRefreshed != null ? formatYmd(lastRefreshed) : 'Never',
+                context.l10n.settingsInfoLastRefreshed,
+                lastRefreshed != null ? formatDate(lastRefreshed, Localizations.localeOf(context)) : context.l10n.settingsInfoNever,
               ),
             ] else if (_loading) ...[
               const Center(
@@ -1499,20 +2131,21 @@ class _SourceInfoSheetState extends State<_SourceInfoSheet> {
                   child: CircularProgressIndicator(),
                 ),
               ),
-            ] else if (_error != null) ...[
-              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ] else if (_failed) ...[
+              Text(context.l10n.settingsInfoFetchError, style: TextStyle(color: theme.colorScheme.error)),
             ] else ...[
-              _InfoRow('Status', '${_userInfo?['status'] ?? '—'}'),
-              _InfoRow('Expires', _formatEpoch(_userInfo?['exp_date'])),
+              _InfoRow(context.l10n.settingsInfoStatus, '${_userInfo?['status'] ?? '—'}'),
+              _InfoRow(context.l10n.settingsInfoExpires, _formatEpoch(_userInfo?['exp_date'])),
               _InfoRow(
-                  'Active connections', '${_userInfo?['active_cons'] ?? '—'}'),
+                  context.l10n.settingsInfoActiveConnections, '${_userInfo?['active_cons'] ?? '—'}'),
               _InfoRow(
-                  'Max connections', '${_userInfo?['max_connections'] ?? '—'}'),
-              _InfoRow('Trial', _userInfo?['is_trial'] == '1' ? 'Yes' : 'No'),
+                  context.l10n.settingsInfoMaxConnections, '${_userInfo?['max_connections'] ?? '—'}'),
+              _InfoRow(context.l10n.settingsInfoTrial,
+                  _userInfo?['is_trial'] == '1' ? context.l10n.settingsInfoYes : context.l10n.settingsInfoNo),
               const Divider(height: 24),
-              _InfoRow('Server',
+              _InfoRow(context.l10n.settingsInfoServer,
                   '${_serverInfo?['url'] ?? source.xtreamHost ?? '—'}'),
-              _InfoRow('Timezone', '${_serverInfo?['timezone'] ?? '—'}'),
+              _InfoRow(context.l10n.settingsInfoTimezone, '${_serverInfo?['timezone'] ?? '—'}'),
             ],
           ],
         ),
@@ -1567,7 +2200,7 @@ class _HiddenCategoriesSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(activeProfileProvider).valueOrNull;
+    final profile = ref.watch(activeProfileProvider).value;
     final hidden = profile?.hiddenCategories ?? [];
 
     return DraggableScrollableSheet(
@@ -1578,21 +2211,21 @@ class _HiddenCategoriesSheet extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text('Hidden Categories',
+            child: Text(context.l10n.settingsHiddenCategoriesTitle,
                 style: Theme.of(context).textTheme.titleLarge),
           ),
           const Divider(height: 1),
           Expanded(
             child: hidden.isEmpty
-                ? const Center(child: Text('No categories are hidden.'))
-                : ListView.builder(
+                ? Center(child: Text(context.l10n.settingsHiddenCategoriesNone))
+                : TvFollowFocus(child: ListView.builder(
                     controller: controller,
                     itemCount: hidden.length,
                     itemBuilder: (context, i) => ListTile(
                       // Same name as in Live TV (the built-in "All Channels"
                       // row is stored under a private key).
                       title: Text(hidden[i] == '\u0001all'
-                          ? 'All Channels'
+                          ? context.l10n.settingsAllChannels
                           : categoryLabel(context, profile, hidden[i])),
                       trailing: TvActivatable(
                         autofocus: i == 0,
@@ -1606,11 +2239,100 @@ class _HiddenCategoriesSheet extends ConsumerWidget {
                               },
                         builder: (onTap) => TextButton(
                           onPressed: onTap,
-                          child: const Text('Show'),
+                          child: Text(context.l10n.settingsShow),
                         ),
                       ),
                     ),
-                  ),
+                  )),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Settings → Live TV → Hidden Channels: the channels this profile hid, with
+/// a way to bring each (or all) back.
+class _HiddenChannelsSheet extends ConsumerStatefulWidget {
+  const _HiddenChannelsSheet();
+
+  @override
+  ConsumerState<_HiddenChannelsSheet> createState() =>
+      _HiddenChannelsSheetState();
+}
+
+class _HiddenChannelsSheetState extends ConsumerState<_HiddenChannelsSheet> {
+  // Channel details for the hidden ids (loaded once per change of the list).
+  Map<String, Channel> _known = const {};
+
+  Future<void> _load(Set<String> ids) async {
+    final missing = ids.where((id) => !_known.containsKey(id)).take(500).toList();
+    if (missing.isEmpty) return;
+    final rows = await ref.read(appDatabaseProvider).getChannelsByIds(missing);
+    if (!mounted) return;
+    setState(() => _known = {..._known, for (final c in rows) c.id: c});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = ref.watch(channelCustomProvider.select((c) => c.hidden));
+    final ids = hidden.toList()..sort();
+    _load(hidden);
+    String nameOf(String id) {
+      final c = _known[id];
+      return c == null ? context.l10n.settingsChannelFromRemovedPlaylist : context.channelName(c);
+    }
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      maxChildSize: 0.9,
+      builder: (context, controller) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(context.l10n.settingsHiddenChannelsTitle,
+                style: Theme.of(context).textTheme.titleLarge),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ids.isEmpty
+                ? Center(child: Text(context.l10n.settingsHiddenChannelsEmpty))
+                : TvFollowFocus(child: ListView.builder(
+                    controller: controller,
+                    itemCount: ids.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == ids.length) {
+                        return Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: TvActivatable(
+                            onTap: () => ref
+                                .read(channelCustomProvider.notifier)
+                                .unhideAll(),
+                            builder: (onTap) => OutlinedButton(
+                              onPressed: onTap,
+                              child: Text(context.l10n.settingsShowAll),
+                            ),
+                          ),
+                        );
+                      }
+                      final id = ids[i];
+                      return ListTile(
+                        title: Text(nameOf(id)),
+                        trailing: TvActivatable(
+                          autofocus: i == 0,
+                          onTap: () => ref
+                              .read(channelCustomProvider.notifier)
+                              .unhide(id),
+                          builder: (onTap) => TextButton(
+                            onPressed: onTap,
+                            child: Text(context.l10n.settingsShow),
+                          ),
+                        ),
+                      );
+                    },
+                  )),
           ),
         ],
       ),

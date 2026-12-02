@@ -1,8 +1,16 @@
+import 'features/reminders/reminders_providers.dart';
+import 'features/reminders/reminders_screen.dart';
+import 'features/sports/sports_providers.dart';
+import 'features/sports/sports_reminders.dart';
+import 'features/sports/sports_screen.dart';
+import 'features/sports/sports_settings_screen.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:open_iptv/l10n/app_languages.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
@@ -10,6 +18,7 @@ import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/telemetry/reports_screen.dart';
 import 'package:open_iptv/telemetry/consent_dialog.dart';
 import 'package:open_iptv/core/providers/theme_providers.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:open_iptv/core/services/cast_service.dart';
 import 'package:open_iptv/core/services/auto_refresh_service.dart';
 import 'package:open_iptv/core/services/pip_service.dart';
@@ -23,6 +32,7 @@ import 'package:open_iptv/core/services/native_video_player.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/core/services/tv_text_input.dart';
 import 'package:open_iptv/features/live_tv/channel_list_screen.dart';
+import 'package:open_iptv/features/live_tv/resume_last_channel.dart';
 import 'package:open_iptv/features/live_tv/tv_guide_screen.dart';
 import 'package:open_iptv/features/movies/movie_detail_screen.dart';
 import 'package:open_iptv/features/movies/movies_screen.dart';
@@ -35,6 +45,12 @@ import 'package:open_iptv/features/player/cast_ui.dart';
 import 'package:open_iptv/features/updates/update_dialog.dart';
 import 'package:open_iptv/features/settings/backup_screen.dart';
 import 'package:open_iptv/features/settings/parental_screen.dart';
+import 'package:open_iptv/features/settings/guide_data_screen.dart';
+import 'package:open_iptv/features/settings/storage_screen.dart';
+import 'package:open_iptv/features/live_tv/arrange_categories_screen.dart';
+import 'package:open_iptv/features/live_tv/arrange_channels_screen.dart';
+import 'package:open_iptv/core/services/storage_cache.dart';
+import 'package:open_iptv/features/settings/extra_guides_screen.dart';
 import 'package:open_iptv/features/settings/power_user_screen.dart';
 import 'package:open_iptv/features/settings/profile_picker_screen.dart';
 import 'package:open_iptv/features/settings/profile_screen.dart';
@@ -42,6 +58,7 @@ import 'package:open_iptv/features/settings/settings_screen.dart';
 import 'package:open_iptv/shared/widgets/page_title.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
 import 'package:open_iptv/shared/theme/app_theme.dart';
+import 'package:open_iptv/shared/theme/theme_preset.dart';
 import 'package:open_iptv/shared/widgets/brand_splash.dart';
 import 'package:open_iptv/shared/widgets/info_tooltip.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
@@ -83,8 +100,17 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
     // good, so it isn't tried again until the user switches it back on.
     _outputNoticeSub = NativeVideoPlayer.outputNotices.listen((feature) async {
       final prefs = await ref.read(appPreferencesProvider.future);
+      if (!mounted) return;
       if (feature == 'tunneling') await prefs.setTunneledPlayback('off');
       if (feature == 'passthrough') await prefs.setAudioPassthrough('off');
+      if (feature == 'audioDelay') {
+        await prefs.setAudioDelayMs(0);
+        ref.read(audioDelayProvider.notifier).state = 0;
+        unawaited(ref
+            .read(playbackServiceProvider)
+            .setAudioDelay(0)
+            .catchError((Object _) {}));
+      }
       await NativeVideoPlayer.setOutputModes(
           passthrough: prefs.audioPassthrough,
           tunneling: prefs.tunneledPlayback);
@@ -128,6 +154,9 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
     // across OS updates or force-stops, so this must run on every launch,
     // not just when the user changes the setting.
     if (!kIsWeb) unawaited(syncAutoRefreshRegistration(prefs));
+    if (!kIsWeb) unawaited(syncSportsReminderRegistration(prefs));
+    // Loading the programme reminders also re-registers their check.
+    ref.read(programmeRemindersProvider);
 
     // Power User Tools: bring the built-in VPN up if asked to. Never
     // prompts and never blocks start-up.
@@ -203,6 +232,9 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
       await prefs.setAccentColor(profiles.first.accentColor);
       ref.read(accentColorProvider.notifier).state =
           AppTheme.accentFromHex(profiles.first.accentColor);
+      await prefs.setThemeId(profiles.first.themeId);
+      ref.read(themePresetProvider.notifier).state =
+          ThemePreset.fromId(profiles.first.themeId);
     }
 
     final needsPick = profiles.length > 1;
@@ -227,6 +259,8 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
     if (kIsWeb) return;
     await Future<void>.delayed(const Duration(seconds: 20));
     await db.logStorageStats();
+    // Keep the picture cache under its size limit.
+    await pruneImageCache().catchError((Object _) => 0);
     final free = await freeDiskBytes();
     if (free == null) return;
     if (await db.compactIfBloated(freeDiskBytes: free)) {
@@ -341,6 +375,11 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
               builder: (_, __) =>
                   const PageTitle('Search', child: SearchScreen()),
             ),
+            // Fixtures and live scores; only in the nav when Sports is on.
+            GoRoute(
+              path: '/sports',
+              builder: (_, __) => const SportsScreen(),
+            ),
             // A tab since 0.12.1 (the gear in the top corner confused
             // people); its pages stay inside the shell, under the nav.
             GoRoute(
@@ -364,12 +403,40 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
                       child: ParentalScreen()),
                 ),
                 GoRoute(
+                  path: 'arrange-categories',
+                  builder: (_, __) => const ArrangeCategoriesScreen(),
+                ),
+                GoRoute(
+                  path: 'arrange-channels',
+                  builder: (_, __) => const ArrangeChannelsScreen(),
+                ),
+                GoRoute(
+                  path: 'storage',
+                  builder: (_, __) => const StorageScreen(),
+                ),
+                GoRoute(
+                  path: 'guide-data',
+                  builder: (_, __) => const GuideDataScreen(),
+                ),
+                GoRoute(
+                  path: 'extra-guides',
+                  builder: (_, __) => const ExtraGuidesScreen(),
+                ),
+                GoRoute(
                   path: 'power-tools',
                   // VPN, buffer and network tools are Android-only; a typed
                   // /settings/power-tools in a browser goes back to Settings.
                   redirect: (_, __) => kIsWeb ? '/settings' : null,
                   builder: (_, __) => const PageTitle('Power User Tools',
                       child: PowerUserScreen()),
+                ),
+                GoRoute(
+                  path: 'reminders',
+                  builder: (_, __) => const RemindersScreen(),
+                ),
+                GoRoute(
+                  path: 'sports',
+                  builder: (_, __) => const SportsSettingsScreen(),
                 ),
                 GoRoute(
                   path: 'anonymous-reports',
@@ -443,11 +510,16 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
   @override
   Widget build(BuildContext context) {
     final accent = ref.watch(accentColorProvider);
+    final preset = ref.watch(themePresetProvider);
+    final locale = localeForPref(ref.watch(languageProvider));
 
     if (!_dbReady) {
-      return const MaterialApp(
+      return MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: BrandSplash(),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: locale,
+        home: const BrandSplash(),
       );
     }
 
@@ -456,9 +528,13 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
     if (_needsProfilePick) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: locale,
         shortcuts: appShortcuts,
-        theme: AppTheme.dark(accent),
-        darkTheme: AppTheme.dark(accent),
+        actions: appActions,
+        theme: AppTheme.forPreset(preset, accent),
+        darkTheme: AppTheme.forPreset(preset, accent),
         themeMode: ThemeMode.dark,
         home: ProfilePickerScreen(
           onPicked: () => setState(() => _needsProfilePick = false),
@@ -470,13 +546,26 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
       controller: _tooltipController,
       child: MaterialApp.router(
         title: 'OpenIPTV',
-        theme: AppTheme.dark(accent),
-        darkTheme: AppTheme.dark(accent),
+        theme: AppTheme.forPreset(preset, accent),
+        darkTheme: AppTheme.forPreset(preset, accent),
         themeMode: ThemeMode.dark,
         routerConfig: _router,
         debugShowCheckedModeBanner: false,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: locale,
         shortcuts: appShortcuts,
-        builder: (context, child) => ImageQuality(
+        actions: appActions,
+        builder: (context, child) => MediaQuery(
+          // Text size from Settings → Appearance, on top of the system's.
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(
+                MediaQuery.textScalerOf(context).scale(1.0) *
+                    ref.watch(fontScaleProvider)),
+          ),
+          child: ChannelNames(
+          names: ref.watch(channelCustomProvider.select((c) => c.names)),
+          child: ImageQuality(
           full: ref.watch(fullResImagesProvider),
           child: DisplayNames(
             enabled: ref.watch(cleanNamesProvider),
@@ -493,11 +582,15 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
                       },
                     ),
                 },
-                child: TvTextFieldEscape(
-                    child: child ?? const SizedBox.shrink()),
+                child: TvAppBarScroll(
+                  child: TvTextFieldEscape(
+                      child: child ?? const SizedBox.shrink()),
+                ),
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );
@@ -508,16 +601,16 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
 
-class _Shell extends StatefulWidget {
+class _Shell extends ConsumerStatefulWidget {
   const _Shell({required this.child});
 
   final Widget child;
 
   @override
-  State<_Shell> createState() => _ShellState();
+  ConsumerState<_Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<_Shell> with WidgetsBindingObserver {
+class _ShellState extends ConsumerState<_Shell> with WidgetsBindingObserver {
   // When the first Back on the home tab asked "press again to exit".
   DateTime? _exitArmedAt;
   static const _exitWindow = Duration(seconds: 2);
@@ -545,7 +638,7 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
   // jump from a scrollable page across into this separate column.
   final List<FocusNode> _railNodes = [
     for (final d in _kNavDestinations)
-      FocusNode(debugLabel: 'NavRail ${d.label}'),
+      FocusNode(debugLabel: 'NavRail ${d.path}'),
   ];
   FocusNode get _activeRailNode => _railNodes[_navIndexForLocation(context)];
 
@@ -555,6 +648,12 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
   // item autofocusing once its data loads — is handed back to the rail.
   bool _holdRail = false;
   FocusNode? _lastRailFocus;
+
+  // Toasts for the background playlist refresh (it runs in another
+  // isolate and reports through shared preferences).
+  Timer? _bgRefreshTimer;
+  BackgroundRefreshStatus? _bgSeen;
+  bool _bgFirstLook = true;
 
   @override
   void initState() {
@@ -569,11 +668,18 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
     // Sideloaded installs have no store to update them — offer new GitHub
     // releases. Runs once the main UI is up (i.e. after setup and the
     // profile picker); throttled and admin-only inside.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForUpdate();
+      unawaited(resumeLastChannelOnStart(
+          context, ProviderScope.containerOf(context)));
+    });
     // …and again when the app is brought back from the background (Android
     // usually keeps it running, so that isn't a fresh launch).
     WidgetsBinding.instance.addObserver(this);
     _shellBack = _handleNativeBackPressed;
+    _bgRefreshTimer = Timer.periodic(
+        const Duration(seconds: 3), (_) => unawaited(_watchBackgroundRefresh()));
+    unawaited(_watchBackgroundRefresh());
     _backChannel.setMethodCallHandler((call) async {
       if (call.method == 'backPressed') _handleNativeBackPressed();
       if (call.method == 'backLongPressed') {
@@ -587,6 +693,35 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _checkForUpdate();
   }
 
+  Future<void> _watchBackgroundRefresh() async {
+    final BackgroundRefreshStatus now;
+    try {
+      now = await readBackgroundRefreshStatus();
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final seen = _bgSeen;
+    final first = _bgFirstLook;
+    _bgSeen = now;
+    _bgFirstLook = false;
+    if (seen != null && seen.stamp == now.stamp) return;
+    // A finished run from before the app opened was announced by its
+    // notification already; only a run in progress is news on first look.
+    if (first && now.phase != BackgroundRefreshPhase.running) return;
+    final l10n = AppLocalizations.of(context);
+    final text = switch (now.phase) {
+      BackgroundRefreshPhase.running => l10n.refreshBgStarted,
+      BackgroundRefreshPhase.done => l10n.refreshBgDone,
+      BackgroundRefreshPhase.problem => l10n.refreshBgProblem,
+      BackgroundRefreshPhase.idle => null,
+    };
+    if (text == null) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
   void _checkForUpdate() {
     if (!mounted) return;
     unawaited(maybePromptForUpdate(
@@ -598,6 +733,7 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _bgRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_trackContentFocus);
     _backChannel.setMethodCallHandler(null);
@@ -719,8 +855,8 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
     _exitArmedAt = DateTime.now();
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('Press Back again to exit'),
+      ..showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context).shellPressBackAgain),
         duration: _exitWindow,
       ));
   }
@@ -740,6 +876,8 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
       unawaited(_backChannel.invokeMethod('setBlocked', true));
     }
 
+    final visibleDestinations =
+        _visibleDestinations(ref.watch(sportsTabVisibleProvider));
     if (PlatformHelper.isTV(context)) {
       return Scaffold(
         // The TV keyboard floats over the middle of the screen, never over
@@ -758,7 +896,11 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
           child: Row(
             children: [
               _TvNavRail(
-                nodes: _railNodes,
+                destinations: visibleDestinations,
+                nodes: [
+                  for (final d in visibleDestinations)
+                    _railNodes[_kNavDestinations.indexOf(d)],
+                ],
                 onEnterContent: _focusContent,
                 onSelect: () => _holdRail = false,
               ),
@@ -815,25 +957,43 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
 // ---------------------------------------------------------------------------
 
 class _NavDestination {
-  const _NavDestination(this.icon, this.label, this.path, {this.selectedIcon});
+  const _NavDestination(this.icon, this.path, {this.selectedIcon});
   final IconData icon;
   final IconData? selectedIcon;
-  final String label;
   final String path;
+
+  /// The tab's name in the app language.
+  String label(AppLocalizations l10n) => switch (path) {
+        '/live' => l10n.navLiveTv,
+        '/movies' => l10n.navMovies,
+        '/series' => l10n.navSeries,
+        '/search' => l10n.navSearch,
+        '/sports' => 'Sports',
+        _ => l10n.navSettings,
+      };
 }
 
 const _kNavDestinations = [
-  _NavDestination(Icons.live_tv_outlined, 'Live TV', '/live',
+  _NavDestination(Icons.live_tv_outlined, '/live',
       selectedIcon: Icons.live_tv),
-  _NavDestination(Icons.movie_outlined, 'Movies', '/movies',
+  _NavDestination(Icons.movie_outlined, '/movies',
       selectedIcon: Icons.movie),
-  _NavDestination(Icons.video_library_outlined, 'Series', '/series',
+  _NavDestination(Icons.video_library_outlined, '/series',
       selectedIcon: Icons.video_library),
-  _NavDestination(Icons.search, 'Search', '/search',
+  _NavDestination(Icons.search, '/search',
       selectedIcon: Icons.search),
-  _NavDestination(Icons.settings_outlined, 'Settings', '/settings',
+  // Only shown when Sports is switched on (see _visibleDestinations).
+  _NavDestination(Icons.sports_soccer_outlined, '/sports',
+      selectedIcon: Icons.sports_soccer),
+  _NavDestination(Icons.settings_outlined, '/settings',
       selectedIcon: Icons.settings),
 ];
+
+/// The tabs to show: every destination, minus Sports while it is off.
+List<_NavDestination> _visibleDestinations(bool sports) => [
+      for (final d in _kNavDestinations)
+        if (sports || d.path != '/sports') d,
+    ];
 
 int _navIndexForLocation(BuildContext context) {
   final location = GoRouterState.of(context).fullPath ?? '/live';
@@ -843,24 +1003,28 @@ int _navIndexForLocation(BuildContext context) {
   return 0;
 }
 
-class _BottomNav extends StatelessWidget {
+class _BottomNav extends ConsumerWidget {
   const _BottomNav();
 
   @override
-  Widget build(BuildContext context) {
-    final index = _navIndexForLocation(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final destinations =
+        _visibleDestinations(ref.watch(sportsTabVisibleProvider));
+    final index = destinations
+        .indexOf(_kNavDestinations[_navIndexForLocation(context)])
+        .clamp(0, destinations.length - 1);
 
     // Material 3 navigation bar: pill indicator behind the active tab,
     // filled icon when selected.
     return NavigationBar(
       selectedIndex: index,
-      onDestinationSelected: (i) => context.go(_kNavDestinations[i].path),
+      onDestinationSelected: (i) => context.go(destinations[i].path),
       destinations: [
-        for (final d in _kNavDestinations)
+        for (final d in destinations)
           NavigationDestination(
             icon: Icon(d.icon),
             selectedIcon: Icon(d.selectedIcon ?? d.icon),
-            label: d.label,
+            label: d.label(AppLocalizations.of(context)),
           ),
       ],
     );
@@ -876,6 +1040,7 @@ class _BottomNav extends StatelessWidget {
 
 class _TvNavRail extends StatefulWidget {
   const _TvNavRail({
+    required this.destinations,
     required this.nodes,
     required this.onEnterContent,
     required this.onSelect,
@@ -887,7 +1052,8 @@ class _TvNavRail extends StatefulWidget {
   // Called when a destination is picked, before navigating.
   final VoidCallback onSelect;
 
-  // The shell's node for each destination, in _kNavDestinations order.
+  // The tabs shown, and the shell's node for each, in the same order.
+  final List<_NavDestination> destinations;
   final List<FocusNode> nodes;
 
   @override
@@ -902,9 +1068,12 @@ class _TvNavRailState extends State<_TvNavRail> {
   // navigator (e.g. the Live TV home under a category page) — invisible
   // focus, and OK then opened a category the user couldn't see.
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // A held key arrives as repeats: they must stay in the rail too, else
+    // Flutter's directional search carries on into the page beside it.
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
       // Back into the *visible* page, where focus last was. Directional
       // search could otherwise pick a card in a page covered by it.
       return widget.onEnterContent()
@@ -927,7 +1096,8 @@ class _TvNavRailState extends State<_TvNavRail> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final index = _navIndexForLocation(context);
+    final activePath = _kNavDestinations[_navIndexForLocation(context)].path;
+    final destinations = widget.destinations;
 
     return Focus(
       canRequestFocus: false,
@@ -958,13 +1128,14 @@ class _TvNavRailState extends State<_TvNavRail> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              for (var i = 0; i < _kNavDestinations.length; i++)
+              for (var i = 0; i < destinations.length; i++)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: _TvNavRailItem(
-                    icon: _kNavDestinations[i].icon,
-                    label: _kNavDestinations[i].label,
-                    active: i == index,
+                    icon: destinations[i].icon,
+                    label: destinations[i]
+                        .label(AppLocalizations.of(context)),
+                    active: destinations[i].path == activePath,
                     compact: compact,
                     // Only the very first item auto-claims focus, and only on
                     // the rail's initial mount (cold app start, landing on
@@ -977,7 +1148,7 @@ class _TvNavRailState extends State<_TvNavRail> {
                       // focus so its first item's autofocus takes it.
                       widget.onSelect();
                       FocusManager.instance.primaryFocus?.unfocus();
-                      context.go(_kNavDestinations[i].path);
+                      context.go(destinations[i].path);
                       if (i == 0) {
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           TvGuideScreen.requestCategoryFocus?.call();

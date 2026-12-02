@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/core/models/channel.dart';
 import 'package:open_iptv/core/models/programme.dart';
@@ -13,9 +15,9 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/live_tv/category_tools.dart';
 import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/features/player/player_ui.dart';
-import 'package:open_iptv/shared/utils/display_name.dart';
 import 'package:open_iptv/shared/utils/genre_icons.dart';
 import 'package:open_iptv/shared/widgets/marquee_text.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/media_rail.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/shared/widgets/net_image.dart';
@@ -29,7 +31,7 @@ Future<Channel?> showChannelSwitcher(BuildContext context, String currentId) {
   return showGeneralDialog<Channel>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Close channels',
+    barrierLabel: AppLocalizations.of(context).channelSwitcherBarrier,
     barrierColor: Colors.black38,
     transitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (_, __, ___) => _ChannelSwitcher(currentId: currentId),
@@ -71,8 +73,8 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
   /// then first-appearance order (or A–Z), without hidden, locked, or — on
   /// a kids profile — adult ones.
   List<String> _categories(List<Channel> all) {
-    final profile = ref.watch(activeProfileProvider).valueOrNull;
-    final prefs = ref.watch(appPreferencesProvider).valueOrNull;
+    final profile = ref.watch(activeProfileProvider).value;
+    final prefs = ref.watch(appPreferencesProvider).value;
     final unlocked = ref.watch(parentalSessionUnlockedProvider);
     final cats = liveCategories(
       all,
@@ -88,22 +90,25 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
 
   List<Channel> _channelsIn(List<Channel> all, String cat) {
     final favIds =
-        (ref.watch(activeProfileProvider).valueOrNull?.favoriteChannelIds ??
+        (ref.watch(activeProfileProvider).value?.favoriteChannelIds ??
                 const [])
             .toSet();
     final list = cat == _favorites
         ? all.where((c) => favIds.contains(c.id)).toList()
         : all.where((c) => c.categories.contains(cat)).toList();
-    if (ref.watch(contentSortProvider) == 'az') {
+    final sort = ref.watch(contentSortProvider);
+    if (sort == 'az') {
       list.sort((a, b) => a.name.compareTo(b.name));
+    } else if (sort == 'custom') {
+      return applyChannelOrder(list, ref.watch(channelCustomProvider).order);
     }
     return list;
   }
 
   String _label(BuildContext context, String cat) => cat == _favorites
-      ? 'Favorites'
+      ? AppLocalizations.of(context).channelSwitcherFavorites
       : categoryLabel(
-          context, ref.read(activeProfileProvider).valueOrNull, cat);
+          context, ref.read(activeProfileProvider).value, cat);
 
   void _step(List<String> cats, int delta) {
     if (_category == null) return;
@@ -118,7 +123,7 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final all = ref.watch(allChannelsProvider).valueOrNull ?? const [];
+    final all = ref.watch(allChannelsProvider).value ?? const [];
     final cats = _categories(all);
     final current = all.where((c) => c.id == widget.currentId).firstOrNull;
     if (_category == null || !cats.contains(_category)) {
@@ -145,7 +150,11 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
     return Align(
       alignment: Alignment.centerRight,
       child: Material(
-        color: theme.colorScheme.surfaceContainer.withValues(alpha: 0.97),
+        color: theme.colorScheme.surfaceContainer.withValues(
+            alpha: overlayAlpha(
+                ProviderScope.containerOf(context, listen: false)
+                    .read(overlayOpacityProvider),
+                0.97)),
         borderRadius: const BorderRadius.horizontal(left: Radius.circular(28)),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
@@ -161,13 +170,13 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text('Channels',
+                        child: Text(AppLocalizations.of(context).channelSwitcherTitle,
                             style: theme.textTheme.titleLarge!
                                 .copyWith(fontWeight: FontWeight.w600)),
                       ),
                       PlayerButton(
                         icon: Icons.close_rounded,
-                        tooltip: 'Close',
+                        tooltip: AppLocalizations.of(context).playerClose,
                         size: 44 * m.scale,
                         onTap: () => Navigator.of(context).pop(),
                       ),
@@ -181,7 +190,7 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
                       children: [
                         PlayerButton(
                           icon: Icons.chevron_left_rounded,
-                          tooltip: 'Previous category',
+                          tooltip: AppLocalizations.of(context).channelSwitcherPrevCategory,
                           size: 40 * m.scale,
                           onTap: () => _step(cats, -1),
                         ),
@@ -223,7 +232,7 @@ class _ChannelSwitcherState extends ConsumerState<_ChannelSwitcher> {
                         ),
                         PlayerButton(
                           icon: Icons.chevron_right_rounded,
-                          tooltip: 'Next category',
+                          tooltip: AppLocalizations.of(context).channelSwitcherNextCategory,
                           size: 40 * m.scale,
                           onTap: () => _step(cats, 1),
                         ),
@@ -273,7 +282,7 @@ class _ChannelRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final prog = ref.watch(_nowOnProvider(channel.id)).valueOrNull;
+    final prog = ref.watch(_nowOnProvider(channel.id)).value;
     final logo = channel.logoUrl;
     return TvFocusable(
       onTap: onTap,
@@ -336,7 +345,7 @@ class _ChannelRow extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          context.displayName(channel.name),
+                          context.channelName(channel),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall!.copyWith(
@@ -345,8 +354,10 @@ class _ChannelRow extends ConsumerWidget {
                         const SizedBox(height: 2),
                         Text(
                           current
-                              ? 'Now watching'
-                              : prog?.title ?? 'Live',
+                              ? AppLocalizations.of(context).channelSwitcherNowWatching
+                              : prog?.title ??
+                                  AppLocalizations.of(context)
+                                      .channelSwitcherLive,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall!.copyWith(

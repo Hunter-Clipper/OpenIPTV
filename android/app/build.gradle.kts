@@ -19,9 +19,9 @@ val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "com.openiptv.app"
-    compileSdk = 36
+    compileSdk = 37
     // Pinned: the OpenVPN native build is tested with this NDK.
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "29.0.14206865"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -104,7 +104,7 @@ flutter {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // Custom native video engine (see NativeVideoPlayer.kt) replacing
     // media_kit/mpv — ExoPlayer's hardware-decoder handling is far more
     // battle-tested across the fragmented Android device landscape.
@@ -113,7 +113,7 @@ dependencies {
     implementation("androidx.media3:media3-extractor:1.11.1")
     // Casting to Chromecast / Google TV (CastController.kt): Google Cast
     // framework + MediaRouter for device discovery.
-    implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
+    implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
     // Built-in WireGuard VPN (VpnController.kt, Power User Tools #41).
     // Official userspace tunnel library, Apache-2.0.

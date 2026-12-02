@@ -1,8 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:open_iptv/shared/utils/format.dart';
+import 'package:open_iptv/features/live_tv/change_guide_screen.dart';
+import 'package:open_iptv/core/services/guide_assignment_service.dart';
+import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_iptv/core/services/channel_order.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
@@ -20,7 +26,9 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/live_tv/category_tools.dart';
 import 'package:open_iptv/features/live_tv/live_categories.dart';
 import 'package:open_iptv/features/live_tv/tv_guide_screen.dart';
-import 'package:open_iptv/shared/utils/display_name.dart';
+import 'package:open_iptv/core/services/auto_refresh_service.dart';
+import 'package:open_iptv/features/reminders/programme_reminders.dart';
+import 'package:open_iptv/features/reminders/reminders_providers.dart';
 import 'package:open_iptv/shared/utils/genre_icons.dart';
 import 'package:open_iptv/shared/widgets/app_logo.dart';
 import 'package:open_iptv/shared/widgets/browse_app_bar_actions.dart';
@@ -29,11 +37,13 @@ import 'package:open_iptv/shared/widgets/empty_state_view.dart';
 import 'package:open_iptv/shared/widgets/error_state_view.dart';
 import 'package:open_iptv/shared/widgets/media_rail.dart';
 import 'package:open_iptv/shared/widgets/parental_pin_dialog.dart';
+import 'package:open_iptv/shared/widgets/shadowed_logo.dart';
 import 'package:open_iptv/shared/widgets/skeleton.dart';
 import 'package:open_iptv/shared/widgets/star_button.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/shared/utils/pull_refresh.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
+import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/net_image.dart';
 
 // ---------------------------------------------------------------------------
@@ -45,7 +55,7 @@ final recentChannelsProvider = StreamProvider<List<Channel>>((ref) {
   final db = ref.watch(appDatabaseProvider);
   // Locked channels never show in history; hold everything back until the
   // lock settings are known.
-  final prefs = ref.watch(appPreferencesProvider).valueOrNull;
+  final prefs = ref.watch(appPreferencesProvider).value;
   if (profileId == null || prefs == null) return const Stream.empty();
   return db
       .watchRecentChannels(profileId,
@@ -59,12 +69,14 @@ final recentChannelsProvider = StreamProvider<List<Channel>>((ref) {
 // Caches EPG programme per channel so scrolling doesn't re-fire DB queries.
 final _nowProgrammeProvider =
     FutureProvider.autoDispose.family<Programme?, String>((ref, channelId) {
+  ref.watch(guideRevisionProvider); // guide data changed: load again
   return ref.read(epgServiceProvider).getCurrentProgramme(channelId);
 });
 
 // What's on now and next, per channel, for the category list rows.
 final _nowNextProvider = FutureProvider.autoDispose
     .family<(Programme?, Programme?), String>((ref, channelId) async {
+  ref.watch(guideRevisionProvider);
   final epg = ref.read(epgServiceProvider);
   final now = await epg.getCurrentProgramme(channelId);
   final next = await epg.getNextProgramme(channelId);
@@ -75,12 +87,16 @@ final _nowNextProvider = FutureProvider.autoDispose
 /// [allChannelsProvider].
 /// Shared pull-to-refresh handler for the category list and category screens.
 Future<void> _refreshAllChannels(BuildContext context, WidgetRef ref) async {
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await refreshBrowsedPlaylists(
         context, ref, (manager, s) => manager.refreshChannels(s));
   } finally {
-    ref.invalidate(allChannelsProvider);
-    await ref.read(allChannelsProvider.future);
+    // The screen may have been left during a long refresh; using its ref
+    // then throws (found by anonymous reports), so go through the app's
+    // container instead, as Movies and Series do.
+    container.invalidate(allChannelsProvider);
+    await container.read(allChannelsProvider.future);
   }
 }
 
@@ -97,7 +113,6 @@ class ChannelListScreen extends ConsumerStatefulWidget {
 
 class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
   void _showRemoveRecentSheet(Channel ch) {
-    HapticFeedback.mediumImpact();
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -109,11 +124,11 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
               autofocus: true,
               leading: Icon(Icons.remove_circle_outline,
                   color: Theme.of(sheetContext).colorScheme.error),
-              title: const Text('Remove from Recently Watched'),
+              title: Text(AppLocalizations.of(sheetContext).liveTvRemoveFromRecent),
               onTap: () async {
                 Navigator.pop(sheetContext);
                 final profileId =
-                    ref.read(activeProfileProvider).valueOrNull?.id;
+                    ref.read(activeProfileProvider).value?.id;
                 if (profileId == null) return;
                 await ref
                     .read(appDatabaseProvider)
@@ -139,19 +154,20 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
     if (PlatformHelper.isTV(context)) return const TvGuideScreen();
     final channelsAsync = ref.watch(allChannelsProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final profileId = profile?.id;
     final favIds = (profile?.favoriteChannelIds ?? []).toSet();
     final hiddenCats = (profile?.hiddenCategories ?? []).toSet();
     final isKid = profile?.isKidsProfile ?? false;
 
     final sort = ref.watch(contentSortProvider);
-    final parentalPrefs = ref.watch(appPreferencesProvider).valueOrNull;
+    final parentalPrefs = ref.watch(appPreferencesProvider).value;
     final sessionUnlocked = ref.watch(parentalSessionUnlockedProvider);
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
         leading: const AppLogo(),
-        title: const Text('Live TV'),
+        title: Text(AppLocalizations.of(context).liveTvTitle),
         actions: const [
           SortToggleAction(),
           CastAction(),
@@ -160,7 +176,7 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
       body: channelsAsync.when(
         loading: () => const SkeletonList(leadingSize: 28),
         error: (e, _) => ErrorStateView(
-            message: "Couldn't load channels. Check your internet connection.",
+            message: l10n.liveTvLoadError,
             onRetry: () => ref.invalidate(allChannelsProvider)),
         data: (all) {
           final cats = liveCategories(all,
@@ -168,12 +184,15 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
               isKid: isKid,
               az: sort == 'az',
               order: profile?.categoryOrder ?? const []);
+          final showFavorites = ref.watch(showFavoritesCategoryProvider);
+          final showRecent = ref.watch(showRecentCategoryProvider);
           final favorites = all
-              .where((c) => favIds.contains(c.id))
+              .where((c) => showFavorites && favIds.contains(c.id))
               .where((c) => !isKid || !c.categories.any(isAdultCategory))
               .toList();
-          final recent =
-              ref.watch(recentChannelsProvider).valueOrNull ?? [];
+          final recent = showRecent
+              ? ref.watch(recentChannelsProvider).value ?? []
+              : const <Channel>[];
           final catCounts = <String, int>{};
           for (final c in all) {
             for (final cat in c.categories) {
@@ -187,7 +206,7 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
               children: [
                 if (favorites.isNotEmpty)
                   _ChannelRail(
-                    title: 'Favorites',
+                    title: l10n.liveTvFavorites,
                     autofocusFirst: true,
                     channels: favorites.take(20).toList(),
                     onSeeAll: () => context.push(
@@ -199,16 +218,16 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
                   ),
                 if (recent.isNotEmpty)
                   _ChannelRail(
-                    title: 'Recently Watched',
+                    title: l10n.liveTvRecentlyWatched,
                     autofocusFirst: favorites.isEmpty,
                     channels: recent,
                     onLongPress: (ch) => _showRemoveRecentSheet(ch),
                   ),
                 if (favorites.isNotEmpty || recent.isNotEmpty)
-                  const RailHeader(title: 'Categories'),
+                  RailHeader(title: l10n.liveTvCategories),
                 if (!hiddenCats.contains('All'))
                   CategoryTile(
-                    label: 'All Channels',
+                    label: l10n.liveTvAllChannels,
                     autofocus: favorites.isEmpty && recent.isEmpty,
                     count: all.length,
                     icon: Icons.live_tv_outlined,
@@ -217,7 +236,7 @@ class _ChannelListScreenState extends ConsumerState<ChannelListScreen> {
                     onLongPress: profileId == null
                         ? null
                         : () => showCategoryOptions(context, ref, profileId, 'All',
-                            label: 'All Channels'),
+                            label: l10n.liveTvAllChannels),
                   ),
                 ...cats.map((cat) {
                   final count = catCounts[cat] ?? 0;
@@ -277,7 +296,10 @@ class _LiveCategoryScreenState extends ConsumerState<LiveCategoryScreen> {
           .where((c) => c.categories.contains(widget.category))
           .toList();
     }
-    if (sort == 'az') {
+    if (sort == 'custom') {
+      result = applyChannelOrder(
+          result, ref.read(channelCustomProvider).order);
+    } else if (sort == 'az') {
       result.sort((a, b) => a.name.compareTo(b.name));
     } else {
       result.sort((a, b) {
@@ -295,7 +317,7 @@ class _LiveCategoryScreenState extends ConsumerState<LiveCategoryScreen> {
   Widget build(BuildContext context) {
     final channelsAsync = ref.watch(allChannelsProvider);
     final profileAsync = ref.watch(activeProfileProvider);
-    final profile = profileAsync.valueOrNull;
+    final profile = profileAsync.value;
     final profileId = profile?.id;
     final favIds = (profile?.favoriteChannelIds ?? []).toSet();
     final sort = ref.watch(contentSortProvider);
@@ -316,16 +338,16 @@ class _LiveCategoryScreenState extends ConsumerState<LiveCategoryScreen> {
       body: channelsAsync.when(
         loading: () => const SkeletonList(leadingSize: 44),
         error: (e, _) => ErrorStateView(
-            message: "Couldn't load channels. Check your internet connection.",
+            message: AppLocalizations.of(context).liveTvLoadError,
             onRetry: () => ref.invalidate(allChannelsProvider)),
         data: (all) {
           final channels = _channelsForCategory(all, favIds, sort);
           if (channels.isEmpty) {
-            return const RefreshIndicator(
+            return RefreshIndicator(
               onRefresh: _refreshStatic,
               child: EmptyStateView(
                 icon: Icons.live_tv_outlined,
-                message: 'No channels here yet.',
+                message: AppLocalizations.of(context).liveTvNoChannels,
               ),
             );
           }
@@ -419,15 +441,38 @@ void playLiveChannel(BuildContext context, WidgetRef ref, Channel channel) {
 }
 
 /// Hold OK / long-press on a channel: favourite, and with [recent] also
-/// "Remove from Recently Watched".
+/// "Remove from Recently Watched". With a [programme] that has not started
+/// yet (from a guide cell), also "Remind me" / "Remove reminder".
 void showChannelOptions(BuildContext context, WidgetRef ref, Channel channel,
     String profileId, bool isFavorite,
-    {bool recent = false}) {
-  HapticFeedback.mediumImpact();
+    {bool recent = false, Programme? programme}) {
+  final reminders = ref.read(programmeRemindersProvider.notifier);
+  final canRemind = programme != null && programme.start.isAfter(DateTime.now());
   showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
     builder: (sheetContext) => _ChannelOptionsSheet(
+      reminderTitle: canRemind ? programme.title : null,
+      hasReminder: canRemind && reminders.isSet(channel.id, programme.start),
+      onToggleReminder: !canRemind
+          ? null
+          : () async {
+              final adding = !reminders.isSet(channel.id, programme.start);
+              await reminders.toggle(ProgrammeReminder(
+                channelId: channel.id,
+                channelName: context.channelName(channel),
+                title: programme.title,
+                start: programme.start,
+                end: programme.end,
+              ));
+              if (adding) await requestNotificationPermission();
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+                    content: Text(adding
+                        ? "We'll remind you before ${programme.title} starts"
+                        : 'Reminder removed')));
+              }
+            },
       isFavorite: isFavorite,
       onToggle: () async {
         await ref
@@ -440,6 +485,33 @@ void showChannelOptions(BuildContext context, WidgetRef ref, Channel channel,
               .read(appDatabaseProvider)
               .clearChannelLastWatched(profileId, channel.id)
           : null,
+      isRenamed: ref.read(channelCustomProvider).names.containsKey(channel.id),
+      onRename: () async {
+        final custom = ref.read(channelCustomProvider);
+        final name = await showRenameDialog(
+          context,
+          title: AppLocalizations.of(context).liveTvRenameChannel,
+          hint: AppLocalizations.of(context).liveTvChannelNameHint,
+          current: custom.names[channel.id] ?? context.channelName(channel),
+        );
+        if (name == null) return;
+        await ref.read(channelCustomProvider.notifier).rename(channel.id, name);
+      },
+      onResetName: () =>
+          ref.read(channelCustomProvider.notifier).rename(channel.id, null),
+      onChangeGuide: () async {
+        await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+          builder: (_) => ChangeGuideScreen(
+              channelId: channel.id, channelName: channel.name),
+        ));
+      },
+      onHide: () async {
+        await ref.read(channelCustomProvider.notifier).hide(channel.id);
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+              content: Text(AppLocalizations.of(context).liveTvChannelHidden)));
+        }
+      },
     ),
   );
 }
@@ -469,7 +541,7 @@ class _ChannelRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final guide = ref.watch(_nowNextProvider(channel.id)).valueOrNull;
+    final guide = ref.watch(_nowNextProvider(channel.id)).value;
     final now = guide?.$1;
     final next = guide?.$2;
     void onTap() => playLiveChannel(context, ref, channel);
@@ -506,7 +578,7 @@ class _ChannelRow extends ConsumerWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            context.displayName(channel.name),
+                            context.channelName(channel),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall,
@@ -515,7 +587,7 @@ class _ChannelRow extends ConsumerWidget {
                         if (channel.hasCatchup) ...[
                           const SizedBox(width: 6),
                           Tooltip(
-                            message: 'Catch-up available',
+                            message: AppLocalizations.of(context).liveTvCatchupAvailable,
                             child: Icon(Icons.history_rounded,
                                 size: 15, color: muted),
                           ),
@@ -557,7 +629,8 @@ class _ChannelRow extends ConsumerWidget {
                     if (next != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        'Next  ${_hm(context, next.start)}  ${next.title}',
+                        AppLocalizations.of(context).liveTvNextProgramme(
+                            _hm(context, next.start), next.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall!
@@ -583,8 +656,9 @@ class _ChannelRow extends ConsumerWidget {
                   isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
                   color: isFavorite ? theme.colorScheme.primary : muted,
                 ),
-                tooltip:
-                    isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+                tooltip: isFavorite
+                    ? AppLocalizations.of(context).liveTvRemoveFromFavorites
+                    : AppLocalizations.of(context).liveTvAddToFavorites,
                 onPressed: profileId == null
                     ? null
                     : () async {
@@ -606,10 +680,26 @@ class _ChannelRow extends ConsumerWidget {
 /// colour, and a uniform tile keeps the list tidy.
 
 class LogoTile extends StatelessWidget {
-  const LogoTile({super.key, required this.url, required this.width});
+  const LogoTile({
+    super.key,
+    required this.url,
+    required this.width,
+    this.transparent = false,
+    this.dropShadow,
+  });
 
   final String? url;
   final double width;
+
+  /// No tile behind the logo (the Retro Cable guide shows it bare).
+  final bool transparent;
+
+  /// A soft, feathered drop shadow of this colour under a bare logo, so
+  /// light logos still stand out on a light background.
+  final Color? dropShadow;
+
+  // A bare logo needs less room around it than one on a tile.
+  double get _pad => transparent ? 0.04 : 0.1;
 
   @override
   Widget build(BuildContext context) {
@@ -619,35 +709,43 @@ class LogoTile extends StatelessWidget {
     return Container(
       width: width,
       height: width * 10 / 16,
-      padding: EdgeInsets.all(width * 0.1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: logoTileColors,
-        ),
-      ),
+      padding: EdgeInsets.all(width * _pad),
+      decoration: transparent
+          ? null
+          : BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: logoTileColors,
+              ),
+            ),
       child: url == null || url!.isEmpty
           ? icon
-          : NetImage(
-              imageUrl: url!,
-              cacheManager: ImageCacheManager(),
-              fit: BoxFit.contain,
-              memCacheWidth: context.imageDecodeWidth((width * 2).toInt()),
-              maxWidthDiskCache: (width * 2).toInt(),
-              maxHeightDiskCache: (width * 2).toInt(),
-              errorWidget: (_, __, ___) => icon,
-            ),
+          : dropShadow != null
+              ? ShadowedLogo(
+                  url: url!,
+                  size: Size(width * (1 - 2 * _pad),
+                      width * 10 / 16 - width * 2 * _pad),
+                  shadow: dropShadow!,
+                  decodeWidth: context.imageDecodeWidth((width * 2).toInt()),
+                  fallback: icon,
+                )
+              : NetImage(
+                  imageUrl: url!,
+                  cacheManager: ImageCacheManager(),
+                  fit: BoxFit.contain,
+                  memCacheWidth: context.imageDecodeWidth((width * 2).toInt()),
+                  maxWidthDiskCache: (width * 2).toInt(),
+                  maxHeightDiskCache: (width * 2).toInt(),
+                  errorWidget: (_, __, ___) => icon,
+                ),
     );
   }
 }
 
 String _hm(BuildContext context, DateTime t) =>
-    MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(t),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
+    formatSystemTime(context, t);
 
 // ---------------------------------------------------------------------------
 // Channel long-press options sheet
@@ -657,35 +755,105 @@ class _ChannelOptionsSheet extends StatelessWidget {
   const _ChannelOptionsSheet({
     required this.isFavorite,
     required this.onToggle,
+    required this.onRename,
+    required this.onResetName,
+    required this.onHide,
+    required this.onChangeGuide,
+    required this.isRenamed,
     this.onRemoveRecent,
+    this.reminderTitle,
+    this.hasReminder = false,
+    this.onToggleReminder,
   });
 
+  // Set for a programme that has not started: its title, whether a
+  // reminder exists, and the toggle.
+  final String? reminderTitle;
+  final bool hasReminder;
+  final Future<void> Function()? onToggleReminder;
   final bool isFavorite;
   final Future<void> Function() onToggle;
   final Future<void> Function()? onRemoveRecent;
+  final Future<void> Function() onRename;
+  final Future<void> Function() onResetName;
+  final Future<void> Function() onHide;
+  final Future<void> Function() onChangeGuide;
+  final bool isRenamed;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (onToggleReminder != null)
+            ListTile(
+              // TV: the remote's OK acts on it straight away.
+              autofocus: true,
+              leading: Icon(hasReminder
+                  ? Icons.notifications_off_outlined
+                  : Icons.notifications_active_outlined),
+              title: Text(hasReminder ? 'Remove reminder' : 'Remind me'),
+              subtitle: reminderTitle == null
+                  ? null
+                  : Text(reminderTitle!,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                Navigator.of(context).pop();
+                onToggleReminder!();
+              },
+            ),
           ListTile(
             // TV: the remote's OK acts on it straight away.
-            autofocus: true,
+            autofocus: onToggleReminder == null,
             leading: Icon(isFavorite ? Icons.star_border : Icons.star),
-            title: Text(
-                isFavorite ? 'Remove from Favorites' : 'Add to Favorites'),
+            title: Text(isFavorite
+                ? l10n.liveTvRemoveFromFavorites
+                : l10n.liveTvAddToFavorites),
             onTap: () {
               Navigator.of(context).pop();
               onToggle();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: Text(l10n.liveTvRenameChannel),
+            onTap: () {
+              Navigator.of(context).pop();
+              onRename();
+            },
+          ),
+          if (isRenamed)
+            ListTile(
+              leading: const Icon(Icons.restart_alt_rounded),
+              title: Text(l10n.liveTvUseOriginalName),
+              onTap: () {
+                Navigator.of(context).pop();
+                onResetName();
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.event_note_outlined),
+            title: Text(l10n.liveTvChangeGuide),
+            onTap: () {
+              Navigator.of(context).pop();
+              onChangeGuide();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.visibility_off_outlined),
+            title: Text(l10n.liveTvHideChannel),
+            onTap: () {
+              Navigator.of(context).pop();
+              onHide();
             },
           ),
           if (onRemoveRecent != null)
             ListTile(
               leading: Icon(Icons.remove_circle_outline,
                   color: Theme.of(context).colorScheme.error),
-              title: const Text('Remove from Recently Watched'),
+              title: Text(l10n.liveTvRemoveFromRecent),
               onTap: () {
                 Navigator.of(context).pop();
                 onRemoveRecent!();
@@ -828,7 +996,7 @@ class _LiveChannelCardState extends ConsumerState<_LiveChannelCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ch = widget.channel;
-    final prog = ref.watch(_nowProgrammeProvider(ch.id)).valueOrNull;
+    final prog = ref.watch(_nowProgrammeProvider(ch.id)).value;
     final lit = _focused && PlatformHelper.isTV(context);
     final radius = BorderRadius.circular(12);
     final logo = ch.logoUrl;
@@ -936,14 +1104,14 @@ class _LiveChannelCardState extends ConsumerState<_LiveChannelCard> {
               ),
             const SizedBox(height: 8),
             Text(
-              context.displayName(ch.name),
+              context.channelName(ch),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium!
                   .copyWith(fontWeight: FontWeight.w500, fontSize: 13),
             ),
             Text(
-              prog?.title ?? 'Live',
+              prog?.title ?? AppLocalizations.of(context).liveTvLiveBadge,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall!.copyWith(
