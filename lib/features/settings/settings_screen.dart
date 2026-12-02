@@ -91,6 +91,8 @@ class SettingsScreen extends ConsumerWidget {
                 if (!kIsWeb) ..._autoRefreshTiles(context, theme, isAdmin),
                 ..._extraGuideTiles(context, theme, isAdmin),
                 ..._guideDataTiles(context, theme, isAdmin),
+                // The picture cache lives on disk; a browser manages its own.
+                if (!kIsWeb)
                 _NavTile(
                   leading: const Icon(Icons.storage_outlined),
                   title: 'Storage',
@@ -616,7 +618,8 @@ class SettingsScreen extends ConsumerWidget {
         ),
       );
     }),
-    if (PlatformHelper.isTV(context))
+    // Needs a local web server for the phone to reach: not possible in a browser.
+    if (PlatformHelper.isTV(context) && !kIsWeb)
       _NavTile(
         leading: const Icon(Icons.qr_code_2_rounded),
         title: 'Organise from Your Phone',
