@@ -1141,6 +1141,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
                 child: _TopPane(
                   model: _pane,
                   rowKey: _rowKey,
+                  onOpen: _resumeFullScreen,
                 ),
               ),
               _TimeHeader(
@@ -1494,8 +1495,11 @@ class _TopPane extends ConsumerWidget {
   const _TopPane({
     required this.model,
     required this.rowKey,
+    required this.onOpen,
   });
 
+  /// Clicking the playing picture opens it full screen.
+  final VoidCallback onOpen;
   final _PaneModel model;
   final _RowKey Function(Channel) rowKey;
 
@@ -1532,7 +1536,14 @@ class _TopPane extends ConsumerWidget {
             children: [
               AspectRatio(
                 aspectRatio: 16 / 9,
-                child: ClipRRect(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: model.previewing ? onOpen : null,
+                  child: MouseRegion(
+                  cursor: model.previewing
+                      ? SystemMouseCursors.click
+                      : MouseCursor.defer,
+                  child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: ColoredBox(
                     color: Colors.black,
@@ -1591,6 +1602,8 @@ class _TopPane extends ConsumerWidget {
                                 : null,
                           ),
                   ),
+                ),
+                ),
                 ),
               ),
               const SizedBox(width: 20),
@@ -2180,6 +2193,13 @@ class _GuideRow extends ConsumerWidget {
           // Its own layer: while the programmes slide sideways the channel
           // block does not change, so it is not drawn again each frame.
           RepaintBoundary(
+          child: GestureDetector(
+            // Pointer only (never a focus stop for the remote): clicking the
+            // channel plays it live, like clicking a programme.
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onActivate(channel, null),
+            child: MouseRegion(
+            cursor: SystemMouseCursors.click,
           child: Container(
             width: _channelWidth,
             color: guideStyle?.channelColumn,
@@ -2265,6 +2285,8 @@ class _GuideRow extends ConsumerWidget {
                 ),
                 ),
               ],
+            ),
+          ),
             ),
           ),
           ),
