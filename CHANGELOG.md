@@ -9,6 +9,7 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 - **Updates only come from the official project.** The updater and its download mirror are now tied to the official app. A renamed copy of the code built by someone else is no longer offered OpenIPTV's updates, and a build that sets its own update address downloads only from that address. Nothing changes for the app you install from this project's Releases page. The README also now says plainly that forks and rebrands are not affiliated with OpenIPTV.
 
 **Fixed**
+- **On the TV, the "Update available" window now keeps the remote.** When it opened just as the Live TV guide finished loading, the guide could take over the remote, so the arrows and OK moved the guide behind the window instead of its buttons. The window now keeps focus on its buttons.
 - **On the TV, holding Down or Up now stops at the end of each list.** Holding the button on the side menu used to carry on into the categories, and holding it at the bottom of the categories carried on into the channels. Each section (side menu, categories, channel guide) now stays put when you reach its top or bottom.
 
 ## 0.18.0 — 2026-12-01

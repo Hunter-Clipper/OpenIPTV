@@ -11,6 +11,7 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/updates/release_notes.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
+import 'package:open_iptv/shared/widgets/tv_keep_focus.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
 
 // When the last automatic check ran (this process). Android keeps the app
@@ -127,6 +128,9 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog>
   double? _progress;
   String? _installedVersion;
   File? _apk;
+  // The main action of the current step; focus returns here if something
+  // behind the dialog takes it (see TvKeepFocus).
+  final _primary = FocusNode(debugLabel: 'UpdatePrimary');
 
   UpdateService get _service => ref.read(updateServiceProvider);
 
@@ -142,6 +146,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _primary.dispose();
     super.dispose();
   }
 
@@ -199,7 +204,9 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog>
     final from = _installedVersion;
     final l10n = AppLocalizations.of(context);
 
-    return Dialog(
+    return TvKeepFocus(
+        preferred: _primary,
+        child: Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -254,7 +261,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog>
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _body(ThemeData theme) {
@@ -307,6 +314,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog>
         {bool primary = false, bool autofocus = false}) {
       return TvActivatable(
         autofocus: autofocus,
+        focusNode: autofocus ? _primary : null,
         onTap: onTap,
         builder: (tap) => primary
             ? FilledButton(onPressed: tap, child: Text(label))
