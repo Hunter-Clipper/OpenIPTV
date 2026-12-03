@@ -1,18 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/models/programme.dart';
 import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/parsers/xmltv_parser.dart';
 import 'package:open_iptv/shared/utils/redact.dart';
+import 'package:open_iptv/shared/utils/run_off_main.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/shared/utils/friendly_error.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:open_iptv/core/storage/database.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -124,7 +124,9 @@ Stream<List<int>> maybeGunzip(Stream<List<int>> bytes) async* {
     }
   }
 
-  if (head.length == 2 && head[0] == 0x1f && head[1] == 0x8b) {
+  // dart:io's gzip doesn't exist in a browser (which already unpacks a
+  // Content-Encoding: gzip response itself).
+  if (!kIsWeb && head.length == 2 && head[0] == 0x1f && head[1] == 0x8b) {
     yield* rest().transform(gzip.decoder);
   } else {
     yield* rest();
@@ -201,12 +203,12 @@ class EpgService {
 
       // Guide data options (Settings → Advanced → Guide Data). Read here,
       // not passed in: refreshes also run from the background worker.
-      final prefs = AppPreferences(await SharedPreferences.getInstance());
+      final prefs = AppPreferences(await PrefsStore.open());
       final daysAhead = prefs.guideDaysAhead;
       final keepDescriptions = prefs.guideDescriptions;
 
       onProgress?.call('Downloading TV guide…');
-      final parsed = await Isolate.run(
+      final parsed = await runOffMain(
         () =>
             _fetchAndParseAll(epgUrl, pastWindow, daysAhead, keepDescriptions),
         debugName: 'epg-parse',
@@ -308,7 +310,7 @@ class EpgService {
       debugPrint('[EPG] Error after ${sw.elapsedMilliseconds}ms: '
           '${redactUrl('$e')}\n$st');
       try {
-        await AppPreferences(await SharedPreferences.getInstance())
+        await AppPreferences(await PrefsStore.open())
             .setGuideStatus(source.id, error: friendlyEpgErrorMessage(e));
       } catch (_) {}
       // Callers report it ("TV guide isn't available"); swallowing it here

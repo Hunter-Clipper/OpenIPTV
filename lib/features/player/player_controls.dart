@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/shared/theme/guide_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -375,6 +376,20 @@ class _ControlsLayout extends StatelessWidget {
                 ? const [0.45, 0.0, 0.0, 0.7, 0.95]
                 : const [0.45, 0.0, 0.0, 0.0, 0.0],
             const [0.0, 0.18, 0.4, 0.68, 1.0]),
+        // A remote has its own Back key; a browser or desktop window doesn't.
+        if (kIsWeb)
+          Positioned(
+            top: m.tvEdge * 0.6,
+            left: m.tvEdge,
+            child: PlayerButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
+              onTap: onBack,
+              focusNode: backFocusNode,
+              size: m.actionSize,
+              style: PlayerButtonStyle.tonal,
+            ),
+          ),
         if (Theme.of(context).extension<GuideStyle>() == null)
         Positioned(
           top: m.tvEdge * 0.6,
@@ -977,10 +992,12 @@ class _LiveControls extends ConsumerWidget {
     );
     // LIVE badge is always focusable on TV so D-pad users can reach it
     // and jump back to live at any time.
-    final liveBadge = TvFocusable(
-      onTap: onGoLive ?? () {},
-      borderRadius: BorderRadius.circular(16),
-      child: _LiveChip(isBehindLive: isBehindLive),
+    final liveBadge = PlayerHoverGuard(
+      child: TvFocusable(
+        onTap: onGoLive ?? () {},
+        borderRadius: BorderRadius.circular(16),
+        child: _LiveChip(isBehindLive: isBehindLive),
+      ),
     );
 
     final transport = onPlayPause == null
@@ -1245,7 +1262,8 @@ class _VodControls extends ConsumerWidget {
       bottom: _BottomPanel(
         title: title,
         transport: m.tv ? transport : null,
-        bar: SizedBox(
+        bar: PlayerHoverGuard(
+         child: SizedBox(
           height: m.tv ? 20 : 28 * m.scale,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -1268,14 +1286,17 @@ class _VodControls extends ConsumerWidget {
               onChangeEnd: onSeekEnd,
             ),
           ),
+         ),
         ),
         meta: Row(
           children: [
             if (onGoLive != null) ...[
-              TvFocusable(
-                onTap: onGoLive!,
-                borderRadius: BorderRadius.circular(16),
-                child: const _LiveChip(isBehindLive: true),
+              PlayerHoverGuard(
+                child: TvFocusable(
+                  onTap: onGoLive!,
+                  borderRadius: BorderRadius.circular(16),
+                  child: const _LiveChip(isBehindLive: true),
+                ),
               ),
               SizedBox(width: 12 * m.scale),
             ],

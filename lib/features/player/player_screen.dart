@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:open_iptv/shared/widgets/static_noise.dart';
 import 'package:open_iptv/shared/widgets/terminal_loading.dart';
 import 'package:open_iptv/shared/theme/guide_style.dart';
@@ -34,6 +36,7 @@ import 'package:open_iptv/features/player/player_ui.dart';
 import 'package:open_iptv/features/player/stream_watchdog.dart';
 import 'package:open_iptv/shared/utils/display_name.dart';
 import 'package:open_iptv/shared/utils/format.dart';
+import 'package:open_iptv/shared/utils/browser_fullscreen.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
@@ -78,6 +81,14 @@ class PlayerScreen extends ConsumerStatefulWidget {
   /// How many player screens exist (a channel switch briefly has two):
   /// above zero, something is being watched — e.g. the update prompt waits.
   static int openCount = 0;
+
+  /// Mirrors [openCount] for widgets that need to react to a player opening
+  /// or closing (the browser guide hides itself under a full-screen player).
+  static final ValueNotifier<int> openNotifier = ValueNotifier(0);
+  static void _announceOpen() {
+    // Not while the widget tree is locked (dispose runs inside a build).
+    Future.microtask(() => openNotifier.value = openCount);
+  }
 
   @override
   ConsumerState<PlayerScreen> createState() => _PlayerScreenState();
@@ -273,6 +284,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   void initState() {
     PlayerScreen.openCount++;
+    PlayerScreen._announceOpen();
     super.initState();
     _profileId = ref.read(activeProfileIdProvider);
     ref.listenManual<int>(homeLeaveProvider, (_, __) => _onHomePressed());
@@ -458,7 +470,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _watchdogTimer?.cancel();
     _saveProgressIfNeeded();
     _playbackService.stop();
-    nowPlayingHandler.stop();
+    if (!kIsWeb) nowPlayingHandler.stop();
     if (ModalRoute.of(context)?.isCurrent ?? false) context.pop();
   }
 
@@ -784,6 +796,45 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  bool _muted = false;
+
+  /// The keys a video player has in a browser or desktop window: Space / K
+  /// pause and play, J / L (and Left / Right on a movie or episode with
+  /// nothing focused) skip 10 seconds, M mutes, F toggles full screen.
+  bool _handleWebKey(LogicalKeyboardKey key, FocusNode node) {
+    Future<void> skip(bool forward) async {
+      if (_isPlainLive) {
+        await (forward ? _onLiveForward() : _onLiveRewind());
+      } else {
+        const step = Duration(seconds: 10);
+        await _playbackService.seekRelative(forward ? step : -step);
+      }
+    }
+
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+      unawaited(_isPlainLive
+          ? _onLivePlayPause()
+          : _playbackService.togglePlayPause());
+    } else if (key == LogicalKeyboardKey.keyJ ||
+        key == LogicalKeyboardKey.keyL ||
+        (!_isChannelPlayback &&
+            node.hasPrimaryFocus &&
+            (key == LogicalKeyboardKey.arrowLeft ||
+                key == LogicalKeyboardKey.arrowRight))) {
+      unawaited(skip(key == LogicalKeyboardKey.keyL ||
+          key == LogicalKeyboardKey.arrowRight));
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _muted = !_muted;
+      unawaited(_playbackService.setAudible(!_muted));
+    } else if (key == LogicalKeyboardKey.keyF) {
+      toggleBrowserFullscreen();
+    } else {
+      return false;
+    }
+    _showControls();
+    return true;
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     // Multi-view handles its own keys.
@@ -802,6 +853,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             key == LogicalKeyboardKey.gameButtonA)) {
       _showControls();
       return KeyEventResult.handled;
+    }
+
+    if (kIsWeb) {
+      final handled = _handleWebKey(key, node);
+      if (handled) return KeyEventResult.handled;
     }
 
     // Seeking from the remote while the controls are hidden: the rewind /
@@ -869,6 +925,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   void dispose() {
     PlayerScreen.openCount--;
+    PlayerScreen._announceOpen();
     _hideTimer?.cancel();
     _watchdogTimer?.cancel();
     _stateSub?.cancel();
@@ -895,10 +952,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       // A TV has no portrait mode at all — restoring one here would
       // letterbox the whole app into a small portrait compat box on every
       // exit from playback.
-      if (!PlatformHelper.isTVDevice) {
+      if (!PlatformHelper.isTVDevice && !kIsWeb) {
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       }
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      if (!kIsWeb) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     // A failed progress save must never block the stop() below — that
     // regressed catch-up playback into running forever in the background
@@ -923,10 +980,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         // Opened from the TV guide's preview: the channel (or the catch-up
         // show) keeps playing there.
         _playbackService.adopt(back);
-        nowPlayingHandler.endSession();
+        if (!kIsWeb) nowPlayingHandler.endSession();
       } else {
         _playbackService.stop();
-        nowPlayingHandler.stop();
+        if (!kIsWeb) nowPlayingHandler.stop();
       }
     }
     super.dispose();
@@ -1064,11 +1121,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _enterFullscreen() {
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (!kIsWeb) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
   }
 
   void _stopCasting({Duration? resumeAt}) {
@@ -1122,7 +1181,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _castSubtitle = artist;
       _castImage = artUri?.toString();
     });
-    nowPlayingHandler.setNowPlaying(_shownTitle,
+    if (!kIsWeb) nowPlayingHandler.setNowPlaying(_shownTitle,
         artist: artist, artUri: artUri);
   }
 
@@ -1240,6 +1299,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _hideTimer?.cancel();
     _hideTimer = Timer(Duration(seconds: ref.read(panelTimeoutProvider)), () {
       if (!mounted) return;
+      // The mouse is resting on a button or the seek bar: keep the controls.
+      if (kIsWeb && playerControlsHover.value > 0) {
+        _resetHideTimer();
+        return;
+      }
       // A sheet or the channel list is open on top: hiding now would pull
       // focus out of it (the TV remote would lose its place). Wait.
       if (ModalRoute.of(context)?.isCurrent == false) {
@@ -1278,7 +1342,41 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (!_playbackGaveUp) _rootFocusNode.requestFocus();
   }
 
+  // Browser and desktop app: a mouse moving anywhere in the window brings
+  // the controls up; they stay while it rests on a button or the seek bar
+  // and go after the usual timeout once it is still elsewhere. A mouse click
+  // never hides them (touch still toggles).
+  PointerDeviceKind _lastPointer = PointerDeviceKind.touch;
+
+  Widget _wrapMouse(Widget child) {
+    if (!kIsWeb) return child;
+    return MouseRegion(
+      cursor: _controlsVisible
+          ? MouseCursor.defer
+          : SystemMouseCursors.none,
+      onHover: (_) => _revealForMouse(),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          _lastPointer = e.kind;
+          if (e.kind == PointerDeviceKind.mouse) _revealForMouse();
+        },
+        child: child,
+      ),
+    );
+  }
+
+  void _revealForMouse() {
+    if (!_controlsVisible) setState(() => _controlsVisible = true);
+    // No focus grab here: the mouse has no use for the play button's focus.
+    _resetHideTimer();
+  }
+
   void _onTap() {
+    if (kIsWeb && _lastPointer == PointerDeviceKind.mouse) {
+      _revealForMouse();
+      return;
+    }
     if (_controlsVisible) {
       _hideTimer?.cancel();
       _hideControls();
@@ -1392,7 +1490,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           // which Up/Down change channel.
           skipTraversal: true,
           onKeyEvent: _handleKeyEvent,
-          child: Semantics(
+          child: _wrapMouse(Semantics(
             button: true,
             label: AppLocalizations.of(context).playerVideoSemantics,
             hint: AppLocalizations.of(context).playerVideoSemanticsHint,
@@ -1630,7 +1728,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
               ],
             ),
-          )),
+          ))),
         ),
       ),
     );

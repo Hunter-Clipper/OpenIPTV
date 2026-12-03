@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +44,7 @@ import 'package:open_iptv/shared/widgets/skeleton.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/shared/widgets/tv_nav_rail_focus.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
+import 'package:open_iptv/features/player/player_screen.dart' show PlayerScreen;
 import 'package:open_iptv/shared/widgets/video_surface.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 
@@ -239,7 +241,15 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
   final _firstRowNode = FocusNode(debugLabel: 'GuideFirstRow');
   FocusNode? _lastGridFocus;
   // True while focus is inside the guide: the category column shows icons only.
-  bool _collapsed = false;
+  // In a browser or desktop window the categories start as icons and open
+  // on hover or when keyboard focus is in them; on a TV they follow focus.
+  bool _collapsed = kIsWeb;
+  // A mouse over the narrow category column opens it again (no remote to
+  // press Left with).
+  bool _hoverCategories = false;
+  // The last mouse / trackpad / wheel event anywhere in the guide.
+  DateTime _lastPointerAt = DateTime.fromMillisecondsSinceEpoch(0);
+  void _onPointer(PointerEvent _) => _lastPointerAt = DateTime.now();
   // The category list is lazy: a category scrolled out of sight has no
   // widget, so its focus node isn't attached and requestFocus does nothing.
   final _categoryScroll = ScrollController();
@@ -295,6 +305,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     TvGuideScreen.resumeFullScreen = _resumeFullScreen;
     _pane.onCatchupEnded = _continueAfterCatchup;
     _gridNode.addListener(_syncCollapsed);
+    reduceAnimationsSetting.addListener(_onReduceChanged);
     _columnNode.addListener(_syncCollapsed);
     // Opened with the current half hour at the left edge.
     final w = guideWindow(DateTime.now());
@@ -397,21 +408,40 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     return true;
   }
 
+  void _onReduceChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _syncCollapsed() {
     // A dialog or sheet (start over / live) takes focus off the grid: keep
     // the layout as it is instead of expanding the rail and categories.
     if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
       return;
     }
+    // The window lost focus (another app or tab came forward): Flutter drops
+    // focus altogether. Keep the layout as it was instead of expanding.
+    if (FocusManager.instance.primaryFocus == null) return;
     final inGrid = _gridNode.hasFocus;
     TvGuideScreen.railCompact.value = inGrid || _columnNode.hasFocus;
-    if (inGrid != _collapsed && mounted) setState(() => _collapsed = inGrid);
+    var collapsed = kIsWeb ? !_columnNode.hasFocus : inGrid;
+    // Scrolling the channels can drop focus from a row that left the screen
+    // and hand it back to the category last clicked. With a mouse or
+    // trackpad that is not a request to open the categories.
+    if (kIsWeb &&
+        !collapsed &&
+        !_hoverCategories &&
+        DateTime.now().difference(_lastPointerAt) <
+            const Duration(milliseconds: 800)) {
+      collapsed = true;
+    }
+    if (collapsed != _collapsed && mounted) setState(() => _collapsed = collapsed);
   }
 
   @override
   void dispose() {
     if (_guidePerf) SchedulerBinding.instance.removeTimingsCallback(_onTimings);
     _gridNode.removeListener(_syncCollapsed);
+    reduceAnimationsSetting.removeListener(_onReduceChanged);
     _columnNode.removeListener(_syncCollapsed);
     TvGuideScreen.requestCategoryFocus = null;
     WidgetsBinding.instance.addPostFrameCallback(
@@ -639,8 +669,17 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
       return;
     }
     if (!mounted) return;
+    // A mouse click doesn't focus the row first. Focus it now: with focus in
+    // the guide, swapping the rows below dropped focus onto the first
+    // category ("All Channels"), whose focus handler then swapped the guide
+    // straight back. Then go into the guide once its new rows are built.
+    _focusedCategory = key;
+    final node = _categoryNode(key);
+    if (node.context != null) node.requestFocus();
     _showCategory(key);
-    _enterGrid();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _enterGrid();
+    });
   }
 
   // Right from the column (or OK on a category): into the guide, back to
@@ -834,7 +873,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
   @override
   Widget build(BuildContext context) {
     final channelsAsync = ref.watch(allChannelsProvider);
-    return Scaffold(
+    final scaffold = Scaffold(
       body: channelsAsync.when(
         loading: () => const SkeletonList(leadingSize: 28),
         error: (e, _) => ErrorStateView(
@@ -844,7 +883,48 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
         data: _buildGuide,
       ),
     );
+    if (!(kIsWeb && videoLayerActive)) return scaffold;
+    // In a browser, channel logos can be HTML image elements, and those split
+    // the page's drawing into layers: the full-screen player's see-through
+    // hole then can't clear the guide drawn underneath, and the guide shows
+    // over the video. So the guide steps aside while a player is open; its
+    // state is kept, and it comes back when the player closes.
+    return ValueListenableBuilder<int>(
+      valueListenable: PlayerScreen.openNotifier,
+      builder: (context, open, child) {
+        final hidden = open > 0;
+        if (_wasHidden && !hidden) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) TvGuideScreen.requestGridFocus?.call();
+          });
+        }
+        _wasHidden = hidden;
+        // It fades out with the zoom instead of cutting away, and only then
+        // leaves the tree's painting (so no image elements remain under it).
+        if (!hidden) _guideGone = false;
+        if (hidden && reduceMotion) _guideGone = true;
+        return Visibility(
+          visible: !_guideGone,
+          maintainState: true,
+          child: AnimatedOpacity(
+            opacity: hidden ? 0 : 1,
+            duration: motionDuration(TvGuideScreen.shiftDuration * 1.3),
+            curve: Curves.easeInOut,
+            onEnd: () {
+              if (mounted && PlayerScreen.openNotifier.value > 0) {
+                setState(() => _guideGone = true);
+              }
+            },
+            child: child!,
+          ),
+        );
+      },
+      child: scaffold,
+    );
   }
+
+  bool _wasHidden = false;
+  bool _guideGone = false;
 
   Widget _buildGuide(List<Channel> all) {
     _pane.channels = all;
@@ -915,7 +995,8 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     _categoryKeys = categories;
     if (!_initialCategoryFocusDone) {
       _initialCategoryFocusDone = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Browsers keep the categories shut until the mouse or keyboard asks.
+      if (!kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         Future.delayed(const Duration(milliseconds: 100), () {
           if (!mounted) return;
@@ -951,18 +1032,35 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
     // The grid is laid out once at its final width and only revealed by the
     // shrinking column (clip), so the shift never re-lays-out every row on
     // every frame — that was what dropped it below 30 fps on the TV.
+    final collapsed =
+        _collapsed && !_hoverCategories && !reduceAnimationsSetting.value;
     final gridWidth = math.max(
         0.0,
         outer.maxWidth -
-            (_collapsed ? _categoryWidthCollapsed : _categoryWidth));
-    return Row(
+            (collapsed ? _categoryWidthCollapsed : _categoryWidth));
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointer,
+      onPointerMove: _onPointer,
+      onPointerSignal: _onPointer,
+      onPointerPanZoomUpdate: _onPointer,
+      child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // ---- Category column ----
-        AnimatedContainer(
+        MouseRegion(
+         onEnter: (_) {
+           if (_collapsed && !_hoverCategories) {
+             setState(() => _hoverCategories = true);
+           }
+         },
+         onExit: (_) {
+           if (_hoverCategories) setState(() => _hoverCategories = false);
+         },
+         child: AnimatedContainer(
           duration: motionDuration(TvGuideScreen.shiftDuration),
           curve: TvGuideScreen.shiftCurve,
-          width: _collapsed ? _categoryWidthCollapsed : _categoryWidth,
+          width: collapsed ? _categoryWidthCollapsed : _categoryWidth,
           clipBehavior: Clip.hardEdge,
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerLow),
           child: Focus(
@@ -1010,7 +1108,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
                     },
                     selected: key == shown,
                     locked: locked(key),
-                    compact: _collapsed,
+                    compact: collapsed,
                     onFocus: () => _onCategoryFocused(key),
                     onTap: () => _openCategory(key),
                     onLongPress: (_isRealCategory(key) || key == _all) && profile != null
@@ -1026,6 +1124,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
               ),
             ),
           ),
+         ),
         ),
         // ---- Programme pane + guide ----
         Expanded(
@@ -1042,6 +1141,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
                 child: _TopPane(
                   model: _pane,
                   rowKey: _rowKey,
+                  onOpen: _resumeFullScreen,
                 ),
               ),
               _TimeHeader(
@@ -1068,6 +1168,7 @@ class _TvGuideScreenState extends ConsumerState<TvGuideScreen>
           ),
         ),
       ],
+    ),
     );
     });
   }
@@ -1394,8 +1495,11 @@ class _TopPane extends ConsumerWidget {
   const _TopPane({
     required this.model,
     required this.rowKey,
+    required this.onOpen,
   });
 
+  /// Clicking the playing picture opens it full screen.
+  final VoidCallback onOpen;
   final _PaneModel model;
   final _RowKey Function(Channel) rowKey;
 
@@ -1432,7 +1536,14 @@ class _TopPane extends ConsumerWidget {
             children: [
               AspectRatio(
                 aspectRatio: 16 / 9,
-                child: ClipRRect(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: model.previewing ? onOpen : null,
+                  child: MouseRegion(
+                  cursor: model.previewing
+                      ? SystemMouseCursors.click
+                      : MouseCursor.defer,
+                  child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: ColoredBox(
                     color: Colors.black,
@@ -1491,6 +1602,8 @@ class _TopPane extends ConsumerWidget {
                                 : null,
                           ),
                   ),
+                ),
+                ),
                 ),
               ),
               const SizedBox(width: 20),
@@ -2080,6 +2193,13 @@ class _GuideRow extends ConsumerWidget {
           // Its own layer: while the programmes slide sideways the channel
           // block does not change, so it is not drawn again each frame.
           RepaintBoundary(
+          child: GestureDetector(
+            // Pointer only (never a focus stop for the remote): clicking the
+            // channel plays it live, like clicking a programme.
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onActivate(channel, null),
+            child: MouseRegion(
+            cursor: SystemMouseCursors.click,
           child: Container(
             width: _channelWidth,
             color: guideStyle?.channelColumn,
@@ -2165,6 +2285,8 @@ class _GuideRow extends ConsumerWidget {
                 ),
                 ),
               ],
+            ),
+          ),
             ),
           ),
           ),

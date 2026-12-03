@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/epg/guide_matcher.dart';
 import 'package:open_iptv/core/models/programme.dart';
 import 'package:open_iptv/core/services/guide_fetch.dart';
@@ -13,7 +14,6 @@ import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/shared/utils/friendly_error.dart';
 import 'package:open_iptv/shared/utils/redact.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 final guideAssignmentProvider = Provider<GuideAssignmentService>(
     (ref) => GuideAssignmentService(db: ref.watch(appDatabaseProvider)));
@@ -135,7 +135,7 @@ class GuideAssignmentService {
   static const _coolDown = Duration(hours: 6);
 
   /// True when [key] has not been tried within [_coolDown]; stamps it.
-  Future<bool> _mayTry(SharedPreferences sp, String key,
+  Future<bool> _mayTry(PrefsStore sp, String key,
       {Duration within = _coolDown}) async {
     final last = sp.getInt(key);
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -175,7 +175,7 @@ class GuideAssignmentService {
       {int pass = 0}) async {
     final sw = Stopwatch()..start();
     final errors = <String>[];
-    final sp = await SharedPreferences.getInstance();
+    final sp = await PrefsStore.open();
     final prefs = AppPreferences(sp);
     final tmp = tempDir != null
         ? await tempDir!()
@@ -530,7 +530,7 @@ class GuideAssignmentService {
     if (guide == null) return 'That guide is no longer in your list.';
     final sw = Stopwatch()..start();
     try {
-      final sp = await SharedPreferences.getInstance();
+      final sp = await PrefsStore.open();
       final prefs = AppPreferences(sp);
       final tmp = tempDir != null
           ? await tempDir!()

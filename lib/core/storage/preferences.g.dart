@@ -41,4 +41,4 @@ final class AppPreferencesProvider extends $FunctionalProvider<
   }
 }
 
-String _$appPreferencesHash() => r'd88a2ceb7fbfe247c1e2de274b02215c72d4fd91';
+String _$appPreferencesHash() => r'48292c8844cee31a87b003795bb9b9c768736877';
