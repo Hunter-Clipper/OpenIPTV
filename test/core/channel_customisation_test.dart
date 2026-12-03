@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
@@ -44,7 +45,7 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
-      final prefs = AppPreferences(await SharedPreferences.getInstance());
+      final prefs = AppPreferences(PrefsStore(await SharedPreferences.getInstance()));
       container = ProviderContainer(overrides: [
         appPreferencesProvider.overrideWith((ref) async => prefs),
         activeProfileIdProvider.overrideWithValue('p1'),

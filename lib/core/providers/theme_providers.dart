@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:open_iptv/core/services/device_info_channel.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
+import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/services/auto_refresh_service.dart';
 import 'package:open_iptv/core/services/now_playing_service.dart';
@@ -252,6 +254,11 @@ Future<void> setFullResImages(
   await prefs.setFullResImages(enabled);
 }
 
+Future<void> setReduceAnimations(bool enabled, AppPreferences prefs) async {
+  reduceAnimationsSetting.value = enabled;
+  await prefs.setReduceAnimations(enabled);
+}
+
 Future<void> setCleanNames(
     WidgetRef ref, bool enabled, AppPreferences prefs) async {
   ref.read(cleanNamesProvider.notifier).state = enabled;
@@ -323,7 +330,7 @@ Future<void> setRefreshIntervalHours(
     WidgetRef ref, int hours, AppPreferences prefs) async {
   ref.read(refreshIntervalHoursProvider.notifier).state = hours;
   await prefs.setRefreshIntervalHours(hours);
-  await syncAutoRefreshRegistration(prefs);
+  if (!kIsWeb) await syncAutoRefreshRegistration(prefs);
 }
 
 Future<void> setRefreshNotificationsEnabled(
@@ -352,7 +359,7 @@ Future<void> setMediaNotificationEnabled(
     WidgetRef ref, bool enabled, AppPreferences prefs) async {
   ref.read(mediaNotificationEnabledProvider.notifier).state = enabled;
   await prefs.setMediaNotificationEnabled(enabled);
-  nowPlayingHandler.setEnabled(enabled);
+  if (!kIsWeb) nowPlayingHandler.setEnabled(enabled);
 }
 
 /// Pushes every persisted setting into its runtime StateProvider. These
@@ -382,8 +389,9 @@ void syncSettingsProviders(WidgetRef ref, AppPreferences prefs) {
       passthrough: prefs.audioPassthrough, tunneling: prefs.tunneledPlayback);
   ref.read(mediaNotificationEnabledProvider.notifier).state =
       prefs.mediaNotificationEnabled;
-  nowPlayingHandler.setEnabled(prefs.mediaNotificationEnabled);
+  if (!kIsWeb) nowPlayingHandler.setEnabled(prefs.mediaNotificationEnabled);
   ref.read(cleanNamesProvider.notifier).state = prefs.cleanNames;
+  reduceAnimationsSetting.value = prefs.reduceAnimations;
   ref.read(fullResImagesProvider.notifier).state = prefs.fullResImages;
   ImageQuality.applyCacheBudget(prefs.fullResImages);
   ref.read(videoFitProvider.notifier).state = prefs.videoFit;

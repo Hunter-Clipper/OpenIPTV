@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/core/services/channel_customisation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +20,7 @@ import 'package:open_iptv/shared/widgets/marquee_text.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/shared/widgets/media_rail.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
+import 'package:open_iptv/shared/widgets/net_image.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
 
 const _favorites = '\u0000favorites';
@@ -328,7 +328,7 @@ class _ChannelRow extends ConsumerWidget {
                     ),
                     child: logo == null || logo.isEmpty
                         ? const Icon(Icons.tv_rounded, color: Colors.white54)
-                        : CachedNetworkImage(
+                        : NetImage(
                             imageUrl: logo,
                             cacheManager: ImageCacheManager(),
                             fit: BoxFit.contain,

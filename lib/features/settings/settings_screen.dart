@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:open_iptv/features/settings/organizer_dialog.dart';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -28,6 +30,7 @@ import 'package:open_iptv/features/settings/refresh_all.dart';
 import 'package:open_iptv/features/updates/update_dialog.dart';
 import 'package:open_iptv/shared/theme/app_theme.dart';
 import 'package:open_iptv/shared/utils/format.dart';
+import 'package:open_iptv/shared/utils/motion.dart';
 import 'package:open_iptv/shared/utils/friendly_error.dart';
 // friendlyEpgErrorMessage is used by _refreshEpg below.
 import 'package:open_iptv/shared/utils/redact.dart';
@@ -88,6 +91,8 @@ class SettingsScreen extends ConsumerWidget {
                 ..._autoRefreshTiles(context, theme, isAdmin),
                 ..._extraGuideTiles(context, theme, isAdmin),
                 ..._guideDataTiles(context, theme, isAdmin),
+                // The picture cache lives on disk; a browser manages its own.
+                if (!kIsWeb)
                 _NavTile(
                   leading: const Icon(Icons.storage_outlined),
                   title: 'Storage',
@@ -107,7 +112,7 @@ class SettingsScreen extends ConsumerWidget {
                   (
                     null,
                     [
-                      ..._askStartOverTiles(context, theme, isAdmin),
+                      if (!kIsWeb) ..._askStartOverTiles(context, theme, isAdmin),
                       if (!tv) ..._startupTiles(context, theme, isAdmin),
                     ]
                   ),
@@ -167,8 +172,8 @@ class SettingsScreen extends ConsumerWidget {
                 ]),
             SettingsGroup(title: context.l10n.settingsGroupAboutAdvanced, children: [
               ..._aboutTiles(context, theme, isAdmin),
-              _updatesTile(context),
-              if (isAdmin) ..._advancedTiles(context, theme, isAdmin),
+              if (!kIsWeb) _updatesTile(context),
+              if (isAdmin && !kIsWeb) ..._advancedTiles(context, theme, isAdmin),
             ]),
             const SizedBox(height: 32),
           ],
@@ -363,18 +368,23 @@ class SettingsScreen extends ConsumerWidget {
     ),
       ];
 
+  // Background work (auto-refresh, notifications) does not exist in a browser.
   List<Widget> _autoRefreshTiles(BuildContext context, ThemeData theme, bool isAdmin) => [
     Consumer(builder: (context, ref, _) {
       final hours = ref.watch(refreshIntervalHoursProvider);
       return InfoTooltip(
         id: 'settings_auto_refresh',
         title: context.l10n.settingsAutoRefreshTitle,
-        body: context.l10n.settingsAutoRefreshBody,
+        body: kIsWeb
+            ? 'Refreshes your playlists and TV guide while the app is open '
+                'so channels and schedules stay current without manual '
+                'refreshing.'
+            : context.l10n.settingsAutoRefreshBody,
         child: _NavTile(
           leading: const Icon(Icons.autorenew),
           title: context.l10n.settingsAutoRefreshTitle,
           subtitle: Text(
-            hours > 0 && ref.watch(refreshNotificationsEnabledProvider)
+            hours > 0 && !kIsWeb && ref.watch(refreshNotificationsEnabledProvider)
               ? context.l10n.settingsAutoRefreshNotifies(
                   _refreshIntervalLabel(context, hours))
               : _refreshIntervalLabel(context, hours),
@@ -455,6 +465,7 @@ class SettingsScreen extends ConsumerWidget {
         ),
       );
     }),
+    if (!kIsWeb)
     Consumer(builder: (context, ref, _) {
       final notifyEnabled =
           ref.watch(mediaNotificationEnabledProvider);
@@ -476,7 +487,7 @@ class SettingsScreen extends ConsumerWidget {
     }),
     // Android Auto video add-on (phones; installing apps is
     // an admin job).
-    if (isAdmin && Platform.isAndroid && !PlatformHelper.isTVDevice)
+    if (isAdmin && !kIsWeb && Platform.isAndroid && !PlatformHelper.isTVDevice)
       const CarVideoAddonTile(),
       ];
 
@@ -611,7 +622,8 @@ class SettingsScreen extends ConsumerWidget {
         ),
       );
     }),
-    if (PlatformHelper.isTV(context))
+    // Needs a local web server for the phone to reach: not possible in a browser.
+    if (PlatformHelper.isTV(context) && !kIsWeb)
       _NavTile(
         leading: const Icon(Icons.qr_code_2_rounded),
         title: 'Organise from Your Phone',
@@ -822,6 +834,28 @@ class SettingsScreen extends ConsumerWidget {
         },
       );
     }),
+    if (kIsWeb)
+      InfoTooltip(
+        id: 'settings_reduce_animations',
+        title: 'Reduce Animations',
+        body: 'Stops the screens from sliding and fading, and keeps '
+            'the menu bar and the Live TV categories open instead of '
+            'folding away and reopening on their own.',
+        child: Consumer(builder: (context, ref, _) {
+          return ValueListenableBuilder<bool>(
+            valueListenable: reduceAnimationsSetting,
+            builder: (context, on, _) => _ToggleTile(
+              icon: Icons.motion_photos_off_outlined,
+              title: 'Reduce Animations',
+              value: on,
+              onChanged: (v) async {
+                final prefs = await ref.read(appPreferencesProvider.future);
+                await setReduceAnimations(v, prefs);
+              },
+            ),
+          );
+        }),
+      ),
     InfoTooltip(
       id: 'settings_clean_names',
       title: context.l10n.settingsCleanNamesTitle,
@@ -978,7 +1012,7 @@ class SettingsScreen extends ConsumerWidget {
                 onTap: () => Navigator.of(ctx).pop(hours),
               ),
             // Only meaningful while auto-refresh is on.
-            if (current > 0) ...[
+            if (current > 0 && !kIsWeb) ...[
               const Divider(),
               Consumer(builder: (context, ref, _) {
                 return _ToggleTile(
@@ -1005,7 +1039,7 @@ class SettingsScreen extends ConsumerWidget {
     if (selected == null || selected == current) return;
     if (!context.mounted) return;
 
-    final turningOn = current <= 0 && selected > 0;
+    final turningOn = !kIsWeb && current <= 0 && selected > 0;
     await setRefreshIntervalHours(ref, selected, prefs);
 
     if (turningOn && context.mounted) {

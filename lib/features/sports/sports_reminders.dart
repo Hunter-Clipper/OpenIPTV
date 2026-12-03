@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'espn_source.dart';
@@ -86,7 +86,7 @@ Future<void> syncSportsReminderRegistration(AppPreferences prefs,
     return;
   }
   if (refetch) {
-    final p = await SharedPreferences.getInstance();
+    final p = await PrefsStore.open();
     await p.remove(_kCacheAt);
   }
   await Workmanager().registerPeriodicTask(
@@ -98,7 +98,7 @@ Future<void> syncSportsReminderRegistration(AppPreferences prefs,
 }
 
 Future<List<ReminderGame>> _followedGames(
-    SharedPreferences p, AppPreferences prefs, DateTime now) async {
+    PrefsStore p, AppPreferences prefs, DateTime now) async {
   final at = p.getInt(_kCacheAt) ?? 0;
   final fresh = now.millisecondsSinceEpoch - at < _cacheLife.inMilliseconds;
   final cached = p.getString(_kCache);
@@ -144,7 +144,7 @@ Future<List<ReminderGame>> _followedGames(
 
 /// The reminder worker body (runs in WorkManager's background isolate).
 Future<bool> runSportsReminderCheck() async {
-  final p = await SharedPreferences.getInstance();
+  final p = await PrefsStore.open();
   await p.reload();
   final prefs = AppPreferences(p);
   if (!prefs.sportsEnabled ||

@@ -5,12 +5,16 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/shared/widgets/friendly_error_widget.dart';
 import 'package:open_iptv/core/services/video_layer_mode.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:open_iptv/telemetry/consent.dart';
 import 'package:open_iptv/telemetry/telemetry.dart';
 import 'package:open_iptv/app.dart';
 import 'package:open_iptv/core/services/auto_refresh_service.dart';
+import 'package:open_iptv/core/services/boot_timing.dart';
 import 'package:open_iptv/core/services/car_library.dart';
 import 'package:open_iptv/core/services/epg_service.dart';
 import 'package:open_iptv/core/services/now_playing_service.dart';
@@ -18,15 +22,24 @@ import 'package:open_iptv/core/services/playback_service.dart';
 import 'package:open_iptv/core/services/profile_service.dart';
 import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
+import 'package:open_iptv/shared/utils/smooth_wheel.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
 
 void main() async {
+  // Browser: /live, not /#/live (a no-op on other platforms).
+  bootMark('otv-main');
+  usePathUrlStrategy();
+  // Pushed screens (a movie, Settings → Profiles …) put their own address in
+  // the browser's bar, so Back / Forward step through them.
+  GoRouter.optionURLReflectsImperativeAPIs = true;
   WidgetsFlutterBinding.ensureInitialized();
   // A calm placeholder instead of the grey box when a widget fails to build.
   installFriendlyErrorWidget();
   // Optional anonymous crash reports (#150); records nothing unless the user
   // turned them on.
   Telemetry.install();
+  // Mouse-wheel notches ease instead of jumping (browser and desktop app).
+  if (kIsWeb) SmoothWheel.install();
   // Increase image cache to handle large libraries (Movies/Series/Live TV).
   PaintingBinding.instance.imageCache.maximumSize = 2000;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200MB
@@ -34,14 +47,17 @@ void main() async {
   // concept and no portrait mode at all, so requesting one here causes
   // Android to letterbox the whole app into a small portrait compat box.
   await PlatformHelper.initTvDetection();
-  if (PlatformHelper.isTVDevice) {
+  if (!kIsWeb && PlatformHelper.isTVDevice) {
     videoLayerActive = await resolveVideoLayerActive();
   }
-  if (!PlatformHelper.isTVDevice) {
+  // Computers (the big-screen layout) keep the picture in the page behind
+  // the app, so opening and closing full screen never touches the stream.
+  if (kIsWeb) videoLayerActive = PlatformHelper.isTVDevice;
+  if (!kIsWeb && !PlatformHelper.isTVDevice) {
     unawaited(
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
   }
-  await initAutoRefresh();
+  if (!kIsWeb) await initAutoRefresh();
 
   // Built here (rather than implicitly by ProviderScope) so the same
   // PlaybackService singleton can be handed to audio_service before runApp —
@@ -50,14 +66,14 @@ void main() async {
   // Riverpod 3 retries a failed provider on its own; the app has always shown
   // the error and let the user try again, so keep that.
   final container = ProviderContainer(retry: (retryCount, error) => null);
-  await initNowPlayingService(container.read(playbackServiceProvider));
+  if (!kIsWeb) await initNowPlayingService(container.read(playbackServiceProvider));
   // Android Auto's browse tree reads the same data, profile and playlist
   // as the app (the car may start the app without its screen — see
   // EngineChannels.kt). Phones and tablets only: TVs never connect to a
   // car, so the car library isn't set up there at all.
   debugPrint('[OTV-auto] car library '
       '${PlatformHelper.isTVDevice ? 'off (TV)' : 'on'}');
-  if (!PlatformHelper.isTVDevice) {
+  if (!kIsWeb && !PlatformHelper.isTVDevice) {
     nowPlayingHandler
       ..library = CarLibrary(
         db: container.read(appDatabaseProvider),
@@ -77,6 +93,7 @@ void main() async {
 
   container.read(statsChoiceProvider.notifier).state = await readStatsChoice();
 
+  bootMark('otv-run-app');
   runApp(
     UncontrolledProviderScope(
       container: container,

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 import 'package:open_iptv/core/services/device_info_channel.dart';
@@ -30,7 +31,8 @@ Future<PickedDeviceFile?> pickDeviceFile(
   required String title,
   required List<String> extensions,
 }) async {
-  if (await hasDocumentPicker()) {
+  // A browser always has its own file chooser.
+  if (kIsWeb || await hasDocumentPicker()) {
     final picked = await FilePicker.pickFiles(type: FileType.any);
     final file = picked.firstOrNull;
     if (file == null) return null;

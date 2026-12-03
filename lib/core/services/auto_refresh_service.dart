@@ -5,12 +5,12 @@ import 'package:open_iptv/core/services/guide_assignment_service.dart';
 import 'package:open_iptv/core/services/source_manager.dart';
 import 'package:open_iptv/core/models/source.dart';
 import 'package:open_iptv/core/storage/database.dart';
-import 'package:open_iptv/core/storage/db_encryption.dart';
+import 'package:open_iptv/core/storage/db_encryption.dart' if (dart.library.html) 'package:open_iptv/core/storage/db_encryption_stub.dart';
 import 'package:open_iptv/core/storage/preferences.dart';
 import 'package:open_iptv/features/reminders/programme_reminders.dart';
 import 'package:open_iptv/features/sports/sports_reminders.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:open_iptv/core/storage/prefs_store.dart';
 import 'package:workmanager/workmanager.dart';
 
 const _kAutoRefreshUniqueName = 'openiptv_auto_refresh';
@@ -41,7 +41,7 @@ class BackgroundRefreshStatus {
 /// The worker runs in its own isolate, so it can't show a toast itself: it
 /// leaves its state in shared preferences and the open app reads it (see
 /// [readBackgroundRefreshStatus]).
-Future<void> _setBgState(SharedPreferences p, BackgroundRefreshPhase phase) async {
+Future<void> _setBgState(PrefsStore p, BackgroundRefreshPhase phase) async {
   await p.setString(_kBgState, phase.name);
   await p.setInt(_kBgStamp, DateTime.now().millisecondsSinceEpoch);
 }
@@ -49,7 +49,7 @@ Future<void> _setBgState(SharedPreferences p, BackgroundRefreshPhase phase) asyn
 /// Reads the background refresh state written by the worker isolate.
 /// A "running" mark older than 30 minutes is a worker that died: idle.
 Future<BackgroundRefreshStatus> readBackgroundRefreshStatus() async {
-  final p = await SharedPreferences.getInstance();
+  final p = await PrefsStore.open();
   await p.reload();
   final name = p.getString(_kBgState);
   final stamp = p.getInt(_kBgStamp) ?? 0;
@@ -167,7 +167,7 @@ void autoRefreshCallbackDispatcher() {
     final db = AppDatabase.background();
     final epgService = EpgService(db: db);
     final sourceManager = SourceManager(db: db, epgService: epgService);
-    final prefs = AppPreferences(await SharedPreferences.getInstance());
+    final prefs = AppPreferences(await PrefsStore.open());
 
     final List<Source> sources;
     try {
@@ -184,7 +184,7 @@ void autoRefreshCallbackDispatcher() {
       return false;
     }
     final results = <SourceRefreshResult>[];
-    final sp = await SharedPreferences.getInstance();
+    final sp = await PrefsStore.open();
     if (sources.isNotEmpty) {
       await _setBgState(sp, BackgroundRefreshPhase.running);
     }

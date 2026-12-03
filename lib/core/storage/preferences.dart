@@ -1,6 +1,7 @@
 import 'package:open_iptv/ui/platform_helper.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'prefs_store.dart';
 
 part 'preferences.g.dart';
 
@@ -33,6 +34,7 @@ const _kRecentSearches = 'recent_searches';
 const _kVideoFit = 'video_fit'; // 'fit' | 'fill' | 'zoom'
 const _kPlayerClockAlways = 'player_clock_always';
 const _kAskStartOver = 'ask_start_over';
+const _kReduceAnimations = 'reduce_animations'; // browser / desktop
 const _kSportsEnabled = 'sports_enabled'; // the Sports tab (off by default)
 const _kSportsLeagues = 'sports_leagues'; // league ids; absent = defaults
 const _kSportsFollowed = 'sports_followed_teams';
@@ -77,14 +79,14 @@ const _kSkippedUpdateVersion = 'skipped_update_version';
 
 @Riverpod(keepAlive: true)
 Future<AppPreferences> appPreferences(Ref ref) async {
-  final prefs = await SharedPreferences.getInstance();
+  final prefs = await PrefsStore.open();
   return AppPreferences(prefs);
 }
 
 class AppPreferences {
   AppPreferences(this._prefs);
 
-  final SharedPreferences _prefs;
+  final PrefsStore _prefs;
 
   String? get activeProfileId => _prefs.getString(_kActiveProfileId);
   Future<void> setActiveProfileId(String id) =>
@@ -200,6 +202,10 @@ class AppPreferences {
 
   /// Catch-up channels: ask "Start from the beginning or Watch live?" when
   /// opening a show that's already underway.
+  bool get reduceAnimations => _prefs.getBool(_kReduceAnimations) ?? false;
+  Future<void> setReduceAnimations(bool v) =>
+      _prefs.setBool(_kReduceAnimations, v);
+
   bool get askStartOver => _prefs.getBool(_kAskStartOver) ?? true;
   Future<void> setAskStartOver(bool v) => _prefs.setBool(_kAskStartOver, v);
 

@@ -135,7 +135,7 @@
 | 3 | iOS + iPadOS | 📋 Planned |
 | 4 | Apple TV | 📋 Planned |
 | 5 | macOS | 📋 Planned |
-| 6 | Windows/Web browser | 🚧 Work In Progress |
+| 6 | Windows/Web browser | 🚧 In dev — [follow the PRs](https://github.com/Hunter-Clipper/OpenIPTV/pull/45) |
 
 **Next up:** promoting a profile to admin, and deep links. Plans for the other platforms: [iOS](https://github.com/Hunter-Clipper/OpenIPTV/pull/42), [Windows](https://github.com/Hunter-Clipper/OpenIPTV/pull/43) and [web](https://github.com/Hunter-Clipper/OpenIPTV/pull/45).
 
