@@ -5,6 +5,10 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+## 0.18.2 — 2026-12-04
+
+**Safer series pages, and a note on the official source.** A small release that fixes two crashes found through anonymous reports.
+
 **Fixed**
 - **No more crash when a provider fails to send a series' episodes.** If the provider answered with an error while you opened a series, the app could close. It now shows a short message instead and stays open. This came from an anonymous crash report. Thank you to everyone who has Anonymous Reports turned on: it makes the app better.
 - **Safer TV side menu.** The side menu on the TV could crash if it redrew at the exact moment a page was opening or closing. It now works out the current page more carefully. This also came from an anonymous crash report, so thank you again.
