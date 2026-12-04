@@ -9,6 +9,9 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 - **No more crash when a provider fails to send a series' episodes.** If the provider answered with an error while you opened a series, the app could close. It now shows a short message instead and stays open. This came from an anonymous crash report. Thank you to everyone who has Anonymous Reports turned on: it makes the app better.
 - **Safer TV side menu.** The side menu on the TV could crash if it redrew at the exact moment a page was opening or closing. It now works out the current page more carefully. This also came from an anonymous crash report, so thank you again.
 
+**Improved**
+- **A clear notice about the official source.** The README now explains that OpenIPTV is not affiliated with any fork or rebranded copy, what the GPLv3 licence asks of forks (keep it open and credit the original author), and that the app will always be free, open and ad-free. Every source file now also carries a copyright and licence line.
+
 ## 0.18.1 — 2026-12-02
 
 **Smoother lists on the TV, and safer updates.** A small release that fixes how the remote behaves in lists and makes sure updates only come from the official project.
