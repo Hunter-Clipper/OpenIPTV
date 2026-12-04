@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 // "Organise from your phone" (TV): a QR code that opens a page served by this
 // TV over the home network, where playlists, categories and channels can be
 // sorted, hidden, shown and renamed with a phone.

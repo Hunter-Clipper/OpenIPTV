@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 // The anonymous report (#150). This file is the ONLY place that defines what
 // leaves the device: every field below is listed in docs/design/anonymous-stats.md
 // and shown to the user in Settings → Advanced → Anonymous Reports.

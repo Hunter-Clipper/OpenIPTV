@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 // A tiny one-shot web server so a playlist can be typed on a phone instead of
 // with a TV remote. The TV shows a QR code; the phone's browser opens the page
 // straight from the TV over the local network. Nothing goes through the

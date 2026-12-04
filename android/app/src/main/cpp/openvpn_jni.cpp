@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 // OpenVPN 3 core <-> Android bridge for OpenIPTV's built-in OpenVPN
 // (Settings -> Power User Tools, #41). OpenVPN 3 is used under its MPL-2.0
 // option (GPL-3.0-compatible), with mbed TLS (Apache-2.0).

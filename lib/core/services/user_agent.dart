@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 /// The user agent a stream request identifies itself with. Providers tell
 /// connections apart by IP address plus user agent (#52), and a few only
 /// accept the strings of known players, so Power User Tools lets people

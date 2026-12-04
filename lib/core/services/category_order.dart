@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 /// The saved category order after moving [category] by [delta] places
 /// (-1 up, +1 down) within the [visible] list the user is looking at.
 /// Categories the user can't see right now (hidden, locked) keep their

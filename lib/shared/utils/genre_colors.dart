@@ -1,3 +1,8 @@
+// OpenIPTV, an open-source, ad-free IPTV player.
+// Copyright (C) 2026 Hunter-Clipper and OpenIPTV contributors
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/Hunter-Clipper/OpenIPTV
+
 /// The few colour families a programme can fall into, so a guide can tint
 /// its cells by kind of show (the Retro Cable look, #178). Matched by whole
 /// words in the programme's category (and, failing that, its channel's
