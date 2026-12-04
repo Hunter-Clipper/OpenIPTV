@@ -25,6 +25,7 @@ import 'package:open_iptv/shared/widgets/loading_view.dart';
 import 'package:open_iptv/shared/widgets/media_rail.dart';
 import 'package:open_iptv/shared/widgets/tv_focusable.dart';
 import 'package:open_iptv/ui/platform_helper.dart';
+import 'package:open_iptv/shared/utils/friendly_error.dart';
 import 'package:open_iptv/l10n/gen/app_localizations.dart';
 
 // ---------------------------------------------------------------------------
@@ -110,10 +111,25 @@ class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
           if (episodesAsync.hasValue && episodes.isEmpty && !_fetchRequested) {
             _fetchRequested = true;
             WidgetsBinding.instance.addPostFrameCallback((_) async {
-              await ref
-                  .read(sourceManagerProvider)
-                  .fetchEpisodesForSeries(series.id, series.sourceId);
+              // A provider hiccup (HTTP error, timeout) must not escape this
+              // callback: nothing awaits it, so it crashed the app.
+              final messenger = ScaffoldMessenger.maybeOf(context);
+              final l10n = AppLocalizations.of(context);
+              Object? failure;
+              try {
+                await ref
+                    .read(sourceManagerProvider)
+                    .fetchEpisodesForSeries(series.id, series.sourceId);
+              } catch (e) {
+                failure = e;
+                debugPrint('[Series] could not load episodes: $e');
+              }
               if (!mounted) return;
+              if (failure != null) {
+                messenger?.showSnackBar(SnackBar(
+                  content: Text(friendlySourceErrorMessage(failure, l10n)),
+                ));
+              }
               setState(() => _fetchDone = true);
               ref.invalidate(_seriesEpisodesProvider(widget.seriesId));
             });

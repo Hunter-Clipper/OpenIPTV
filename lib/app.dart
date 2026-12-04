@@ -741,7 +741,7 @@ class _ShellState extends ConsumerState<_Shell> with WidgetsBindingObserver {
     }
     // Not on a tab root and nothing left to close: an ordinary page, so the
     // system's Back (go_router) takes it.
-    final location = GoRouterState.of(context).uri.path;
+    final location = GoRouter.of(context).routeInformationProvider.value.uri.path;
     if (!_kNavDestinations.any((d) => d.path == location)) {
       unawaited(_backChannel.invokeMethod('systemBack'));
       return;
@@ -914,7 +914,20 @@ List<_NavDestination> _visibleDestinations(bool sports) => [
     ];
 
 int _navIndexForLocation(BuildContext context) {
-  final location = GoRouterState.of(context).fullPath ?? '/live';
+  // GoRouterState.of throws while a route is being swapped or removed and
+  // the rail rebuilds in between (anonymous crash reports): fall back to the
+  // router's own current address instead of crashing the whole shell.
+  String location;
+  try {
+    location = GoRouterState.of(context).fullPath ?? '/live';
+  } catch (_) {
+    location = GoRouter.maybeOf(context)
+            ?.routeInformationProvider
+            .value
+            .uri
+            .path ??
+        '/live';
+  }
   for (var i = _kNavDestinations.length - 1; i >= 0; i--) {
     if (location.startsWith(_kNavDestinations[i].path)) return i;
   }
