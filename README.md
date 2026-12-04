@@ -21,15 +21,24 @@
 > community-maintained [iptv-org/iptv](https://github.com/iptv-org/iptv) repository, which lists freely
 > available channels and is used for our screenshots. 
 
-> [!NOTE]
-> **Forks and unofficial builds.** OpenIPTV is free software (GPL-3.0), so anyone may fork and change it.
-> Forks, rebrands and other apps built from this code are **not affiliated with, endorsed by or supported by
-> this project**, and we are not responsible for what they do or which services they connect to. The only
-> official OpenIPTV builds are the files on this repository's
-> [Releases page](https://github.com/Hunter-Clipper/OpenIPTV/releases). If you are using a differently named
-> app, ask its author, not us. Fork authors: please keep the upstream copyright notices, say clearly that your
-> app is a modified version, and point the in-app updater at your own releases
-> (`--dart-define=OPENIPTV_UPDATE_FEED=…`).
+> [!WARNING]
+> ## Important notice: official source and unaffiliated forks
+>
+> As OpenIPTV has grown, it has been forked, rebranded and redistributed by third parties. Some of these projects have removed the original credits, and some present my work as their own.
+>
+> **The GPLv3 licence permits forking and rebranding, but only if the derived project is also released under the GPLv3, keeps its source open, and credits the original author.** Projects that do not meet these terms are in breach of the licence.
+>
+> **OpenIPTV is not affiliated with, endorsed by, or connected to any fork, clone or rebranded copy.** I am a sole developer, and the only official source of OpenIPTV is this repository and its
+> [Releases page](https://github.com/Hunter-Clipper/OpenIPTV/releases). Anyone who claims to be me, or to represent OpenIPTV, in any other place is not telling the truth.
+>
+> My commitments to you:
+> - The code will always be open and auditable.
+> - OpenIPTV will always be free.
+> - There will be no advertising.
+>
+> If you have a question or concern about the app or about this notice, please open an issue on this repository's [GitHub Issues](https://github.com/Hunter-Clipper/OpenIPTV/issues) page.
+>
+> **Fork authors:** please keep the upstream copyright notices, say clearly that your app is a modified version, and point the in-app updater at your own releases (`--dart-define=OPENIPTV_UPDATE_FEED=…`).
 
 ---
 
