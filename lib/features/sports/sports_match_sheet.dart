@@ -66,7 +66,10 @@ Future<void> _play(
     );
     return;
   }
-  void live() => context.push('/player', extra: {
+  // Taken now: the Start Over dialog below is awaited, and by the time it
+  // closes this screen's context can be gone (anonymous report, 0.18.2).
+  final router = GoRouter.of(context);
+  void live() => router.push('/player', extra: {
         'streamUrl': c.streamUrl,
         'title': c.name,
         'contentType': 'live',

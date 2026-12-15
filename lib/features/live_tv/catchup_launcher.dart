@@ -114,6 +114,9 @@ Future<void> launchCatchup({
 /// underway (and "Ask to Start Over" on), asks whether to start that show
 /// from the beginning or watch live; otherwise just calls [playLive].
 /// [programme] is what's airing, when the caller already knows it.
+/// [playLive] can run after the dialog closes, when [context] may already
+/// be gone: it must not look anything up from a context (take the router
+/// with `GoRouter.of(context)` before calling this).
 /// Returns true if it went to catch-up.
 Future<bool> openChannelWithStartChoice({
   required BuildContext context,

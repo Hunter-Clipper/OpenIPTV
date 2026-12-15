@@ -514,6 +514,8 @@ class _ResultsList extends ConsumerWidget {
   }
 
   void _playLive(BuildContext context, WidgetRef ref, Channel c) {
+    // Taken before the Start Over dialog is awaited (see openChannelWithStartChoice).
+    final router = GoRouter.of(context);
     unawaited(openChannelWithStartChoice(
       context: context,
       ref: ref,
@@ -522,7 +524,7 @@ class _ResultsList extends ConsumerWidget {
           .where((m) => m.channel.id == c.id && m.programme.isLive)
           .map((m) => m.programme)
           .firstOrNull,
-      playLive: () => context.push('/player', extra: {
+      playLive: () => router.push('/player', extra: {
         'streamUrl': c.streamUrl,
         'title': c.name,
         'contentType': 'live',

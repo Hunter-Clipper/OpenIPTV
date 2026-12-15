@@ -430,11 +430,13 @@ class _LiveCategoryScreenState extends ConsumerState<LiveCategoryScreen> {
 // ---------------------------------------------------------------------------
 
 void playLiveChannel(BuildContext context, WidgetRef ref, Channel channel) {
+  // Taken before the Start Over dialog is awaited (see openChannelWithStartChoice).
+  final router = GoRouter.of(context);
   unawaited(openChannelWithStartChoice(
     context: context,
     ref: ref,
     channel: channel,
-    playLive: () => context.push('/player', extra: {
+    playLive: () => router.push('/player', extra: {
       'streamUrl': channel.streamUrl,
       'title': channel.name,
       'contentType': 'live',
