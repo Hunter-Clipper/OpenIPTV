@@ -5,6 +5,11 @@ and downloads are on the [Releases page](https://github.com/Hunter-Clipper/OpenI
 
 ## Unreleased
 
+**Fixed**
+- **No more crash when you press Back while the app is starting.** On a slower phone, pressing Back in the moment before the first screen appeared could close the app with an error. Back is now ignored until the app has finished starting, then works as usual. This came from an anonymous crash report. Thank you to everyone who has Anonymous Reports turned on: it makes the app better.
+- **Playing a game from the Sports tab no longer crashes after the "Start from the beginning?" question.** If you answered "Watch live" after the page behind the question had changed, the app could close instead of playing. It now plays the channel. The same fix is in Live TV and Search, which ask the same question. This also came from an anonymous crash report, so thank you again.
+- **Still happening on older versions:** most reports this time came from TVs on 0.15.1 and 0.16.0, where the language crash fixed in 0.16.3 still happens (it can even crash the update dialog). If that is you: set the language to English, update, then switch back.
+
 ## 0.18.2 — 2026-12-04
 
 **Safer series pages, and a note on the official source.** A small release that fixes two crashes found through anonymous reports.
