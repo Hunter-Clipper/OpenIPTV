@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_iptv/core/services/image_quality.dart';
 import 'package:open_iptv/shared/utils/motion.dart';
+import 'package:open_iptv/shared/utils/safe_back_button_dispatcher.dart';
 import 'package:open_iptv/telemetry/reports_screen.dart';
 import 'package:open_iptv/telemetry/consent_dialog.dart';
 import 'package:open_iptv/core/providers/theme_providers.dart';
@@ -78,6 +79,7 @@ class OpenIPTVApp extends ConsumerStatefulWidget {
 
 class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
   late final GoRouter _router;
+  late final SafeBackButtonDispatcher _backButtonDispatcher;
   final _tooltipController = InfoTooltipController();
   StreamSubscription<String>? _outputNoticeSub;
   bool _dbReady = false;
@@ -89,6 +91,7 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
   void initState() {
     super.initState();
     _router = _buildRouter();
+    _backButtonDispatcher = SafeBackButtonDispatcher(_router);
     _openDb();
     // A tunneling / passthrough failure (#159) turns that setting Off for
     // good, so it isn't tried again until the user switches it back on.
@@ -490,7 +493,13 @@ class _OpenIPTVAppState extends ConsumerState<OpenIPTVApp> {
         theme: AppTheme.forPreset(preset, accent),
         darkTheme: AppTheme.forPreset(preset, accent),
         themeMode: ThemeMode.dark,
-        routerConfig: _router,
+        // The router's parts are passed one by one so Back can go through
+        // SafeBackButtonDispatcher (routerConfig allows no dispatcher of
+        // our own).
+        routeInformationProvider: _router.routeInformationProvider,
+        routeInformationParser: _router.routeInformationParser,
+        routerDelegate: _router.routerDelegate,
+        backButtonDispatcher: _backButtonDispatcher,
         debugShowCheckedModeBanner: false,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
